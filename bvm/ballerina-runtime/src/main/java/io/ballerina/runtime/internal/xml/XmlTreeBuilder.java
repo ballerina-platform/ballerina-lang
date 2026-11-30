@@ -26,7 +26,6 @@ import io.ballerina.runtime.internal.values.MapValue;
 import io.ballerina.runtime.internal.values.XmlComment;
 import io.ballerina.runtime.internal.values.XmlItem;
 import io.ballerina.runtime.internal.values.XmlPi;
-import io.ballerina.runtime.internal.values.XmlQName;
 import io.ballerina.runtime.internal.values.XmlSequence;
 import io.ballerina.runtime.internal.values.XmlText;
 
@@ -65,6 +64,7 @@ public class XmlTreeBuilder {
 
     // XMLInputFactory2
     private static final XMLInputFactory XML_INPUT_FACTORY;
+    private static final int MAX_CACHED_ELEMENT_NAMES = 1024;
 
     static {
         XML_INPUT_FACTORY = XMLInputFactory.newInstance();
@@ -75,6 +75,10 @@ public class XmlTreeBuilder {
     private final Map<String, String> namespaces; // xml ns declarations from Bal source [xmlns "http://ns.com" as ns]
     private final Deque<BXmlSequence> seqDeque;
     private final Deque<List<BXml>> siblingDeque;
+    // Elements with the same name share one QName object. This is safe because a QName cannot be changed.
+    // The cache is used only during one parse, and its size is limited so that a document with very many
+    // different element names cannot make it grow without limit.
+    private final Map<QName, QName> elementNames = new HashMap<>();
 
     public XmlTreeBuilder(String str) {
         this(new StringReader(str));
@@ -224,15 +228,30 @@ public class XmlTreeBuilder {
 
     private void readElement(XMLStreamReader xmlStreamReader) {
         QName elemName = xmlStreamReader.getName();
-        XmlQName name = new XmlQName(elemName.getLocalPart(),
-                                     elemName.getNamespaceURI(), elemName.getPrefix());
-        XmlItem xmlItem = (XmlItem) XmlFactory.createXMLElement(name, name, null);
+        XmlItem xmlItem = new XmlItem(getElementName(elemName), false);
 
         seqDeque.push(xmlItem.getChildrenSeq());
 
         siblingDeque.peek().add(xmlItem);
         populateAttributeMap(xmlStreamReader, xmlItem, elemName);
         siblingDeque.push(xmlItem.getChildrenSeq().getChildrenList());
+    }
+
+    private QName getElementName(QName name) {
+        // QName.equals() compares only the namespace URI and the local part, so check the prefix too.
+        QName cachedName = elementNames.get(name);
+        if (cachedName != null && cachedName.getPrefix().equals(name.getPrefix())) {
+            return cachedName;
+        }
+
+        // Validate whether the tag name is an XML supported qualified name, according to the XML recommendation.
+        XmlValidator.validateXMLName(name.getLocalPart());
+        XmlValidator.validateXMLName(name.getPrefix());
+        QName elementName = new QName(name.getNamespaceURI(), name.getLocalPart(), name.getPrefix());
+        if (elementNames.size() < MAX_CACHED_ELEMENT_NAMES) {
+            elementNames.put(elementName, elementName);
+        }
+        return elementName;
     }
     // need to duplicate the same in xmlItem.setAttribute
 
