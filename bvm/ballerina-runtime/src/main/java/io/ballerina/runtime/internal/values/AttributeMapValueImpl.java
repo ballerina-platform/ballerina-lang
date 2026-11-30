@@ -41,12 +41,16 @@ import static io.ballerina.runtime.internal.values.XmlItem.XMLNS_NS_URI_PREFIX;
  */
 class AttributeMapValueImpl extends MapValueImpl<BString, BString> {
 
+    // Every attribute map has the type map<string>. Share one type instance instead of creating
+    // a new BMapType (with its semtype definition containers) for each XML element.
+    private static final BMapType ATTRIBUTE_MAP_TYPE = new BMapType(PredefinedTypes.TYPE_STRING);
+
     public AttributeMapValueImpl() {
-        super(new BMapType(PredefinedTypes.TYPE_STRING));
+        super(ATTRIBUTE_MAP_TYPE);
     }
 
     public AttributeMapValueImpl(boolean readonly) {
-        super(new BMapType(PredefinedTypes.TYPE_STRING));
+        super(ATTRIBUTE_MAP_TYPE);
 
         if (readonly) {
             this.freezeDirect();
