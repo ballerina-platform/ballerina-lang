@@ -102,7 +102,8 @@ public final class XmlItem extends XmlValue implements BXmlItem {
     }
 
     public XmlItem(QName name, boolean readonly) {
-        XmlSequence children = new XmlSequence(new ArrayList<>());
+        // Start with no slots. The first child then creates a 1-slot array instead of a 10-slot one.
+        XmlSequence children = new XmlSequence(new ArrayList<>(0));
         this.name = name;
         this.children = children;
         for (BXml child : children.children) {

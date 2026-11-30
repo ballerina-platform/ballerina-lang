@@ -214,7 +214,11 @@ public class XmlTreeBuilder {
     }
 
     private void endElement() {
-        this.siblingDeque.pop();
+        // The element is complete, so remove the unused slots of its children list.
+        // When the list is full it grows by about 1.5 times, so it can have free slots at the end.
+        if (this.siblingDeque.pop() instanceof ArrayList<BXml> children) {
+            children.trimToSize();
+        }
         this.seqDeque.pop();
     }
 
