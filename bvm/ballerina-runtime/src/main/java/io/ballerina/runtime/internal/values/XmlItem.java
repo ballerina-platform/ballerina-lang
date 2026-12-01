@@ -49,6 +49,7 @@ import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReferenceFieldUpdater;
 
 import javax.xml.XMLConstants;
 import javax.xml.namespace.QName;
@@ -68,9 +69,15 @@ import static io.ballerina.runtime.internal.TypeChecker.isEqual;
  */
 public final class XmlItem extends XmlValue implements BXmlItem {
 
+    private static final AtomicReferenceFieldUpdater<XmlItem, AttributeMapValueImpl> ATTRIBUTES_UPDATER =
+            AtomicReferenceFieldUpdater.newUpdater(XmlItem.class, AttributeMapValueImpl.class, "attributes");
+
     private QName name;
     private XmlSequence children;
-    private final AttributeMapValueImpl attributes;
+    // Most elements have no attributes, so the attribute map is created only when it is first needed.
+    // Until then this field is null. Use readAttributes() to read the attributes without creating the map,
+    // and getOrCreateAttributes() to get the map.
+    private volatile AttributeMapValueImpl attributes;
     private Object probableParents;
 
     public XmlItem(QName name, XmlSequence children, boolean readonly) {
@@ -79,10 +86,14 @@ public final class XmlItem extends XmlValue implements BXmlItem {
         for (BXml child : children.children) {
             addParent(child, this);
         }
-        attributes = new AttributeMapValueImpl(false);
-        addDefaultNamespaceAttribute(name, attributes);
+        if (readonly) {
+            // This constructor gives a readonly element an attribute map that is not frozen. A map created
+            // later would be frozen, so create it now to keep that behaviour.
+            attributes = new AttributeMapValueImpl(false);
+        }
         this.type = PredefinedTypes.TYPE_ELEMENT;
         this.type = readonly ? PredefinedTypes.TYPE_READONLY_ELEMENT : PredefinedTypes.TYPE_ELEMENT;
+        addDefaultNamespaceAttribute(name);
     }
 
     public XmlItem(QName name, XmlSequence children) {
@@ -106,12 +117,12 @@ public final class XmlItem extends XmlValue implements BXmlItem {
         for (BXml child : children.children) {
             addParent(child, this);
         }
-        attributes = new AttributeMapValueImpl(readonly);
-        addDefaultNamespaceAttribute(name, attributes);
 
         this.type = readonly ? PredefinedTypes.TYPE_READONLY_ELEMENT : PredefinedTypes.TYPE_ELEMENT;
+        addDefaultNamespaceAttribute(name);
     }
-    private void addDefaultNamespaceAttribute(QName name, AttributeMapValueImpl attributes) {
+
+    private void addDefaultNamespaceAttribute(QName name) {
         String namespace = name.getNamespaceURI();
         if (namespace == null || namespace.isEmpty()) {
             return;
@@ -124,7 +135,38 @@ public final class XmlItem extends XmlValue implements BXmlItem {
         } else {
             xmlnsPrefix = StringUtils.fromString(XMLNS_NS_URI_PREFIX + prefix);
         }
-        attributes.populateInitialValue(xmlnsPrefix, StringUtils.fromString(namespace));
+        getOrCreateAttributes().populateInitialValue(xmlnsPrefix, StringUtils.fromString(namespace));
+    }
+
+    /**
+     * Returns the attributes of this element for reading. If the attribute map has not been created, this returns
+     * an empty map and does not create the attribute map.
+     *
+     * @return the attributes of this element
+     */
+    private Map<BString, BString> readAttributes() {
+        AttributeMapValueImpl attributes = this.attributes;
+        return attributes != null ? attributes : Collections.emptyMap();
+    }
+
+    /**
+     * Returns the attribute map of this element, and creates it if it does not exist. The new map is frozen if this
+     * element is readonly.
+     *
+     * @return the attribute map of this element
+     */
+    private AttributeMapValueImpl getOrCreateAttributes() {
+        AttributeMapValueImpl attributes = this.attributes;
+        if (attributes != null) {
+            return attributes;
+        }
+        AttributeMapValueImpl newAttributes = new AttributeMapValueImpl(this.type.isReadOnly());
+        // A readonly element can be used by many threads at the same time. If another thread created the map first,
+        // use that map, so that every caller gets the same map.
+        if (ATTRIBUTES_UPDATER.compareAndSet(this, null, newAttributes)) {
+            return newAttributes;
+        }
+        return this.attributes;
     }
 
     /**
@@ -198,6 +240,7 @@ public final class XmlItem extends XmlValue implements BXmlItem {
      */
     @Override
     public BString getAttribute(String localName, String namespace, String prefix) {
+        Map<BString, BString> attributes = readAttributes();
         if (prefix != null && !prefix.isEmpty()) {
             BString xmlnsPrefix;
             if (prefix.equals(XMLConstants.XMLNS_ATTRIBUTE)) {
@@ -226,7 +269,7 @@ public final class XmlItem extends XmlValue implements BXmlItem {
             ReadOnlyUtils.handleInvalidUpdate(XML_LANG_LIB);
         }
 
-        attributes.setAttribute(localName, namespaceUri, prefix, value, false);
+        getOrCreateAttributes().setAttribute(localName, namespaceUri, prefix, value, false);
     }
 
     /**
@@ -234,7 +277,8 @@ public final class XmlItem extends XmlValue implements BXmlItem {
      */
     @Override
     public MapValue<BString, BString> getAttributesMap() {
-        return this.attributes;
+        // The caller can change the returned map, so it must be the map of this element.
+        return getOrCreateAttributes();
     }
 
     /**
@@ -529,8 +573,14 @@ public final class XmlItem extends XmlValue implements BXmlItem {
         QName elemName = new QName(this.name.getNamespaceURI(), this.name.getLocalPart(), this.name.getPrefix());
         XmlItem xmlItem = new XmlItem(elemName, (XmlSequence) children.copy(refs));
 
+        // If this element has no attribute map, it has no attributes to copy.
+        AttributeMapValueImpl attributes = this.attributes;
+        if (attributes == null) {
+            return xmlItem;
+        }
+
         MapValue<BString, BString> attributesMap = xmlItem.getAttributesMap();
-        MapValue<BString, BString> copy = (MapValue<BString, BString>) this.getAttributesMap().copy(refs);
+        MapValue<BString, BString> copy = (MapValue<BString, BString>) attributes.copy(refs);
         if (attributesMap instanceof MapValueImpl<BString, BString> map) {
             map.putAll((Map<BString, BString>) copy);
         } else {
@@ -539,7 +589,7 @@ public final class XmlItem extends XmlValue implements BXmlItem {
             }
         }
 
-        if (getAttributesMap().isFrozen()) {
+        if (attributes.isFrozen()) {
             attributesMap.freezeDirect();
         }
         return xmlItem;
@@ -583,7 +633,7 @@ public final class XmlItem extends XmlValue implements BXmlItem {
 
     @Override
     protected void setAttributeOnInitialization(String localName, String namespace, String prefix, String value) {
-        attributes.setAttribute(localName, namespace, prefix, value, true);
+        getOrCreateAttributes().setAttribute(localName, namespace, prefix, value, true);
     }
 
     /**
@@ -595,7 +645,10 @@ public final class XmlItem extends XmlValue implements BXmlItem {
             ReadOnlyUtils.handleInvalidUpdate(XML_LANG_LIB);
         }
 
-        attributes.remove(qname);
+        AttributeMapValueImpl attributes = this.attributes;
+        if (attributes != null) {
+            attributes.remove(qname);
+        }
     }
 
     /**
@@ -671,7 +724,11 @@ public final class XmlItem extends XmlValue implements BXmlItem {
     public void freezeDirect() {
         this.type = ReadOnlyUtils.setImmutableTypeAndGetEffectiveType(this.type);
         this.children.freezeDirect();
-        this.attributes.freezeDirect();
+        // If the attribute map does not exist yet, it is created frozen when it is first needed.
+        AttributeMapValueImpl attributes = this.attributes;
+        if (attributes != null) {
+            attributes.freezeDirect();
+        }
         this.typedesc = null;
     }
 
@@ -714,7 +771,9 @@ public final class XmlItem extends XmlValue implements BXmlItem {
 
     @Override
     public int hashCode() {
-        return Objects.hash(name, children, attributes, probableParents);
+        // The attribute map is not used here. Its hash code is based on the object identity, so the hash code of
+        // this element would change when the map is created.
+        return Objects.hash(name, children, probableParents);
     }
 
     /**
@@ -730,7 +789,7 @@ public final class XmlItem extends XmlValue implements BXmlItem {
             if (!(rhsXMLItem.getQName().equals(this.getQName()))) {
                 return false;
             }
-            if (!(rhsXMLItem.getAttributesMap().entrySet().equals(this.getAttributesMap().entrySet()))) {
+            if (!(rhsXMLItem.readAttributes().entrySet().equals(this.readAttributes().entrySet()))) {
                 return false;
             }
             return isEqual(rhsXMLItem.getChildrenSeq(), this.getChildrenSeq());
