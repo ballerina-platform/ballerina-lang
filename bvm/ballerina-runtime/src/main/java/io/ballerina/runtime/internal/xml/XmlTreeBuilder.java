@@ -251,10 +251,17 @@ public class XmlTreeBuilder {
 
     // todo: need to write a comment explaining each step
     private void populateAttributeMap(XMLStreamReader xmlStreamReader, XmlItem xmlItem, QName elemName) {
+        int count = xmlStreamReader.getAttributeCount();
+        int namespaceCount = xmlStreamReader.getNamespaceCount();
+        // If the element has no attributes, no namespace declarations and no prefix, nothing is added to the
+        // attribute map. Return early, so that the attribute map is not created.
+        if (count == 0 && namespaceCount == 0 && elemName.getPrefix().isEmpty()) {
+            return;
+        }
+
         MapValue<BString, BString> attributesMap = xmlItem.getAttributesMap();
         Set<QName> usedNS = new HashSet<>(); // Track namespace prefixes found in this element.
 
-        int count = xmlStreamReader.getAttributeCount();
         for (int i = 0; i < count; i++) {
             QName attributeName = xmlStreamReader.getAttributeName(i);
             attributesMap.put(StringUtils.fromString(attributeName.toString()),
@@ -278,7 +285,6 @@ public class XmlTreeBuilder {
             attributesMap.put(xmlnsPrefix, StringUtils.fromString(namespaceURI));
         }
 
-        int namespaceCount = xmlStreamReader.getNamespaceCount();
         for (int i = 0; i < namespaceCount; i++) {
             String uri = xmlStreamReader.getNamespaceURI(i);
             String prefix = xmlStreamReader.getNamespacePrefix(i);

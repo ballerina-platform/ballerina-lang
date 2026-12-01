@@ -140,11 +140,12 @@ public final class XmlItem extends XmlValue implements BXmlItem {
 
     /**
      * Returns the attributes of this element for reading. If the attribute map has not been created, this returns
-     * an empty map and does not create the attribute map.
+     * an empty map and does not create the attribute map. Do not change the returned map. Use
+     * {@link #getAttributesMap()} to change the attributes.
      *
      * @return the attributes of this element
      */
-    private Map<BString, BString> readAttributes() {
+    public Map<BString, BString> readAttributes() {
         AttributeMapValueImpl attributes = this.attributes;
         return attributes != null ? attributes : Collections.emptyMap();
     }
