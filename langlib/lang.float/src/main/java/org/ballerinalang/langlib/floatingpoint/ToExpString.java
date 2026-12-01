@@ -80,9 +80,7 @@ public final class ToExpString {
 
         int exponent = (int) noOfFractionDigits;
 
-        // Round the exact value once to (exponent + 1) significant digits, so that the formatter below only lays
-        // out already-rounded digits. Rounding at a fixed scale first and letting the formatter round again would
-        // round twice for |x| >= 10 and could break roundTiesToEven.
+        // Round once to (exponent + 1) significant digits so DecimalFormat does not round again.
         BigDecimal numberBigDecimal = new BigDecimal(x)
                 .round(new MathContext(exponent + 1, RoundingMode.HALF_EVEN));
 
