@@ -28,7 +28,7 @@ import io.ballerina.runtime.internal.TypeConverter;
  */
 public final class FromString {
 
-    private static final char BYTE_ORDER_MARK = '﻿';
+    private static final char BYTE_ORDER_MARK = '\uFEFF';
 
     private FromString() {
     }
