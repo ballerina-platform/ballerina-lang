@@ -5547,10 +5547,9 @@ public class Desugar extends BLangNodeVisitor {
     private BLangBlockStmt rewriteNestedOnFail(BLangOnFailClause onFailClause, BLangFail fail) {
         BLangOnFailClause currentOnFail = this.onFailClause;
 
-        if (!onFailClause.bodyDesugared) {
+        if (!onFailClause.body.desugared) {
             setEnclosingOnFail();
             onFailClause.body = rewrite(onFailClause.body, env);
-            onFailClause.bodyDesugared = true;
             this.onFailClause = currentOnFail;
         }
 

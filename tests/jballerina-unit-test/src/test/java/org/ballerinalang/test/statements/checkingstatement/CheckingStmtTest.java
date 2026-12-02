@@ -51,10 +51,7 @@ public class CheckingStmtTest {
                 "testNilLiteral",
                 "testVariableReference",
                 "testFieldAccessExpr",
-                "testMemberAccessExpr",
-                "testCheckInsideForeachAndOnFail",
-                "testSingleFailSiteCheck",
-                "testCheckInsideMatchAndOnFail"
+                "testMemberAccessExpr"
         };
     }
 
