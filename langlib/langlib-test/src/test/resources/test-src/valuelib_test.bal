@@ -184,6 +184,52 @@ function testFromJsonStringNegative() {
     assert(err.message(), "{ballerina/lang.value}FromJsonStringError");
 }
 
+function testFromJsonStringWithUnpairedSurrogates() {
+    string s1 = "\"abcd\\uD800\"";
+    json|error j1 = s1.fromJsonString();
+    error err = <error>j1;
+    assert(<string>checkpanic err.detail()["message"], "unpaired surrogate character U+D800 at line: 1 column: 12");
+    assert(err.message(), "{ballerina/lang.value}FromJsonStringError");
+
+    string s2 = "\"abcd\\uDC00\"";
+    json|error j2 = s2.fromJsonString();
+    err = <error>j2;
+    assert(<string>checkpanic err.detail()["message"], "unpaired surrogate character U+DC00 at line: 1 column: 12");
+    assert(err.message(), "{ballerina/lang.value}FromJsonStringError");
+
+    string s3 = "\"abcd\\uD800e\"";
+    json|error j3 = s3.fromJsonString();
+    err = <error>j3;
+    assert(<string>checkpanic err.detail()["message"], "unpaired surrogate character U+D800 at line: 1 column: 13");
+    assert(err.message(), "{ballerina/lang.value}FromJsonStringError");
+
+    string s4 = "{\"ab\\uD800cd\": 1}";
+    json|error j4 = s4.fromJsonString();
+    err = <error>j4;
+    assert(<string>checkpanic err.detail()["message"], "unpaired surrogate character U+D800 at line: 1 column: 13");
+    assert(err.message(), "{ballerina/lang.value}FromJsonStringError");
+
+    string s5 = "[\"abcd\\uD800\"]";
+    json|error j5 = s5.fromJsonString();
+    err = <error>j5;
+    assert(<string>checkpanic err.detail()["message"], "unpaired surrogate character U+D800 at line: 1 column: 13");
+    assert(err.message(), "{ballerina/lang.value}FromJsonStringError");
+
+    string s6 = "{\"a\": \"abcd\\uD800\"}";
+    json|error j6 = s6.fromJsonString();
+    err = <error>j6;
+    assert(<string>checkpanic err.detail()["message"], "unpaired surrogate character U+D800 at line: 1 column: 18");
+    assert(err.message(), "{ballerina/lang.value}FromJsonStringError");
+
+    string s7 = "\"abcd\\uD83D\\uDE00\"";
+    json|error j7 = s7.fromJsonString();
+    assert(<string>checkpanic j7, "abcd\u{1F600}");
+
+    string s8 = "\"abcd\\\\uD800\"";
+    json|error j8 = s8.fromJsonString();
+    assert(<string>checkpanic j8, "abcd\\uD800");
+}
+
 function testFromJsonFloatString() returns map<json|error> {
     string aNil = "()";
     string aNull = "null";
@@ -4408,6 +4454,54 @@ function testTableToJsonConversion() {
     json j6 = tb6.toJson();
     assert(j6.toJsonString(), "[{\"a\":1, \"b\":{\"x\":[12.4, \"abc\"], \"y\":[23.8, \"def\", [36.9, \"ghi\"]]}, " +
                                 "\"c\":\"xyz\"}, {\"a\":5, \"b\":{\"x\":[45.6, \"asd\"]}, \"d\":10.0, \"e\":12.5}]");
+}
+
+function testToJsonStringWithControlChars() {
+    // RFC 8259 §7: every control character U+0000 to U+001F must be escaped
+    foreach int cp in 0 ..< 32 {
+        string c = checkpanic string:fromCodePointInt(cp);
+        string esc = controlCharJsonEscape(cp);
+
+        // alone in a string
+        string s1 = "a" + c + "b";
+        assert(s1.toJsonString(), "\"a" + esc + "b\"");
+        assert(checkpanic s1.toJsonString().fromJsonString(), s1);
+
+        // alongside another escaped character
+        string s2 = "a" + c + "\"b";
+        assert(s2.toJsonString(), "\"a" + esc + "\\\"b\"");
+        assert(checkpanic s2.toJsonString().fromJsonString(), s2);
+
+        // as a map key and a map value
+        map<json> m = {[c]: c};
+        assert(m.toJsonString(), "{\"" + esc + "\":\"" + esc + "\"}");
+        assert(checkpanic m.toJsonString().fromJsonString(), m);
+    }
+
+    assert("a\u{1}b\u{C}c".toJsonString(), "\"a\\u0001b\\fc\"");
+    assert("a\u{0}b\u{1F}c".toJsonString(), "\"a\\u0000b\\u001fc\"");
+}
+
+function controlCharJsonEscape(int cp) returns string {
+    match cp {
+        8 => {
+            return "\\b";
+        }
+        9 => {
+            return "\\t";
+        }
+        10 => {
+            return "\\n";
+        }
+        12 => {
+            return "\\f";
+        }
+        13 => {
+            return "\\r";
+        }
+    }
+    string hex = cp.toHexString();
+    return hex.length() == 1 ? "\\u000" + hex : "\\u00" + hex;
 }
 
 type Basic record {|
