@@ -1484,8 +1484,7 @@ public class CodeAnalyzer extends SimpleBLangNodeAnalyzer<CodeAnalyzer.AnalyzerD
         if (errorMatchPattern.matchGuardIsAvailable) {
             return;
         }
-        if (errorMatchPattern.errorTypeReference == null ||
-                types.isAssignable(symTable.errorType, errorMatchPattern.errorTypeReference.getBType())) {
+        if (types.isErrorMatchPatternCoveringAllErrors(errorMatchPattern)) {
             data.hasErrorMatchPattern = true;
         }
     }

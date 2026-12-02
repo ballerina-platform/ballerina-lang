@@ -146,6 +146,11 @@ public class MatchStmtErrorMatchPatternTest {
     }
 
     @Test
+    public void testErrorMatchPattern21() {
+        BRunUtil.invoke(result, "testErrorMatchPattern21");
+    }
+
+    @Test
     public void testErrorMatchPatternWithRestPattern1() {
         BRunUtil.invoke(restPatternResult, "testErrorMatchPattern1");
     }
@@ -210,7 +215,13 @@ public class MatchStmtErrorMatchPatternTest {
         BAssertUtil.validateWarning(resultNegative, i++, unreachablePattern, 148, 9);
         BAssertUtil.validateError(resultNegative, i++, "this function must return a result", 167, 1);
         BAssertUtil.validateError(resultNegative, i++, "this function must return a result", 179, 1);
-        Assert.assertEquals(resultNegative.getErrorCount(), 3);
+        BAssertUtil.validateError(resultNegative, i++, "this function must return a result", 191, 1);
+        BAssertUtil.validateError(resultNegative, i++, "this function must return a result", 203, 1);
+        BAssertUtil.validateError(resultNegative, i++, "this function must return a result", 215, 1);
+        BAssertUtil.validateError(resultNegative, i++, "this function must return a result", 227, 1);
+        BAssertUtil.validateError(resultNegative, i++, "this function must return a result", 239, 1);
+        BAssertUtil.validateError(resultNegative, i++, "variable 'x' may not have been initialized", 251, 12);
+        Assert.assertEquals(resultNegative.getErrorCount(), 9);
     }
 
     @AfterClass

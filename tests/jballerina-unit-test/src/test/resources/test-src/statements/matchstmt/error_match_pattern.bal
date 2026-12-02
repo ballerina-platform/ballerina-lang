@@ -498,10 +498,10 @@ function errorMatchPattern24(json j) returns string {
                 "x" => {
                     return "A-X";
                 }
-            error(var _) => {
+                error(var _) => {
                     return "A-E";
                 }
-            _ => {
+                _ => {
                     return "A-other";
                 }
             }
@@ -538,4 +538,23 @@ function errorMatchPattern25(anydata|error x) returns string {
 function testErrorMatchPattern20() {
     assertEquals("matched", errorMatchPattern25("text"));
     assertEquals("no match", errorMatchPattern25(error("e")));
+}
+
+// An error match pattern that only uses capture/wildcard sub-patterns and a rest pattern matches every error,
+// so together with `_` the match is exhaustive.
+function errorMatchPattern26(int|error v) returns string {
+    match v {
+        error(var m, var c, ...var rest) => {
+            return "E:" + m + ":" + (c is error ? "cause" : "no-cause") + ":" + rest.length().toString();
+        }
+        _ => {
+            return "B";
+        }
+    }
+}
+
+function testErrorMatchPattern21() {
+    assertEquals("B", errorMatchPattern26(1));
+    assertEquals("E:x:no-cause:0", errorMatchPattern26(error("x")));
+    assertEquals("E:y:cause:1", errorMatchPattern26(error("y", error("z"), code = 1)));
 }

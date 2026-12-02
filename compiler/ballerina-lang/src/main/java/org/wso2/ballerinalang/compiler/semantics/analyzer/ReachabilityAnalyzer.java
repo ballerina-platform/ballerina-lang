@@ -483,11 +483,8 @@ public class ReachabilityAnalyzer extends SimpleBLangNodeAnalyzer<ReachabilityAn
                             hasWildCard = true;
                             break;
                         case ERROR_MATCH_PATTERN:
-                            BLangErrorMatchPattern errorPattern = (BLangErrorMatchPattern) pattern;
-                            // only count as exhaustive if it's a generic error pattern
-                            if (errorPattern.errorTypeReference == null
-                                    || types.isAssignable(symTable.errorType,
-                                    errorPattern.errorTypeReference.getBType())) {
+                            // only count as exhaustive if the pattern matches every error value
+                            if (types.isErrorMatchPatternCoveringAllErrors((BLangErrorMatchPattern) pattern)) {
                                 hasErrorPattern = true;
                             }
                             break;

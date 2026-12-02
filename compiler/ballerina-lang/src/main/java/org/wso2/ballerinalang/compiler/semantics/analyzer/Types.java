@@ -103,9 +103,11 @@ import org.wso2.ballerinalang.compiler.tree.expressions.BLangSimpleVarRef;
 import org.wso2.ballerinalang.compiler.tree.expressions.BLangTypeConversionExpr;
 import org.wso2.ballerinalang.compiler.tree.expressions.BLangUnaryExpr;
 import org.wso2.ballerinalang.compiler.tree.matchpatterns.BLangConstPattern;
+import org.wso2.ballerinalang.compiler.tree.matchpatterns.BLangErrorCauseMatchPattern;
 import org.wso2.ballerinalang.compiler.tree.matchpatterns.BLangErrorMatchPattern;
 import org.wso2.ballerinalang.compiler.tree.matchpatterns.BLangListMatchPattern;
 import org.wso2.ballerinalang.compiler.tree.matchpatterns.BLangMappingMatchPattern;
+import org.wso2.ballerinalang.compiler.tree.matchpatterns.BLangSimpleMatchPattern;
 import org.wso2.ballerinalang.compiler.tree.matchpatterns.BLangVarBindingPatternMatchPattern;
 import org.wso2.ballerinalang.compiler.tree.statements.BLangForeach;
 import org.wso2.ballerinalang.compiler.tree.types.BLangErrorType;
@@ -496,6 +498,54 @@ public class Types {
             return intersectionType;
         }
         return symTable.noType;
+    }
+
+    /**
+     * Checks whether an error match pattern matches every error value, i.e., it is irrefutable for the error
+     * portion of a match expression. Patterns that constrain the message, the cause, or named detail fields only
+     * match a subset of error values.
+     *
+     * @param errorMatchPattern error match pattern
+     * @return true if the pattern matches all error values
+     */
+    public boolean isErrorMatchPatternCoveringAllErrors(BLangErrorMatchPattern errorMatchPattern) {
+        if (errorMatchPattern.errorTypeReference != null &&
+                !isAssignable(symTable.errorType, errorMatchPattern.errorTypeReference.getBType())) {
+            return false;
+        }
+
+        if (errorMatchPattern.errorMessageMatchPattern != null &&
+                !isSimpleMatchPatternMatchingAllValues(
+                        errorMatchPattern.errorMessageMatchPattern.simpleMatchPattern, true)) {
+            return false;
+        }
+
+        BLangErrorCauseMatchPattern errorCauseMatchPattern = errorMatchPattern.errorCauseMatchPattern;
+        if (errorCauseMatchPattern != null && (errorCauseMatchPattern.errorMatchPattern != null ||
+                !isSimpleMatchPatternMatchingAllValues(errorCauseMatchPattern.simpleMatchPattern, false))) {
+            // The cause is of type `error?`, so a nested error match pattern does not match a nil cause and
+            // wildcards do not match an error cause. Only a capture binding pattern matches every cause.
+            return false;
+        }
+
+        return errorMatchPattern.errorFieldMatchPatterns == null ||
+                errorMatchPattern.errorFieldMatchPatterns.namedArgMatchPatterns.isEmpty();
+    }
+
+    private boolean isSimpleMatchPatternMatchingAllValues(BLangSimpleMatchPattern simpleMatchPattern,
+                                                          boolean allowWildCard) {
+        if (simpleMatchPattern == null) {
+            return true;
+        }
+        if (simpleMatchPattern.wildCardMatchPattern != null) {
+            return allowWildCard;
+        }
+        if (simpleMatchPattern.varVariableName != null) {
+            NodeKind bindingPatternKind = simpleMatchPattern.varVariableName.getBindingPattern().getKind();
+            return bindingPatternKind == NodeKind.CAPTURE_BINDING_PATTERN ||
+                    (allowWildCard && bindingPatternKind == NodeKind.WILDCARD_BINDING_PATTERN);
+        }
+        return false;
     }
 
     BType resolvePatternTypeFromMatchExpr(BLangErrorMatchPattern errorMatchPattern, BLangExpression matchExpr) {

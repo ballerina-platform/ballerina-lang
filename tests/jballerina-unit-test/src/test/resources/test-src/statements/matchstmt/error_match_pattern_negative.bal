@@ -177,3 +177,76 @@ function testNegative10(any|error e) returns string { // this function must retu
         }
     }
 }
+
+// an error match pattern with a message constant does not match every error
+function testNegative11(int|error v) returns string { // this function must return a result
+    match v {
+        error("x") => {
+            return "X";
+        }
+        _ => {
+            return "B";
+        }
+    }
+}
+
+// same as above, with the wildcard before the error match pattern
+function testNegative12(int|error v) returns string { // this function must return a result
+    match v {
+        _ => {
+            return "B";
+        }
+        error("x") => {
+            return "X";
+        }
+    }
+}
+
+// an error match pattern with a named arg field pattern does not match every error
+function testNegative13(int|error v) returns string { // this function must return a result
+    match v {
+        error(_, code = 1) => {
+            return "E";
+        }
+        _ => {
+            return "B";
+        }
+    }
+}
+
+// an error match pattern with an error cause pattern does not match errors without a cause
+function testNegative14(int|error v) returns string { // this function must return a result
+    match v {
+        error(_, error(_)) => {
+            return "E";
+        }
+        _ => {
+            return "B";
+        }
+    }
+}
+
+// a wildcard cause pattern does not match errors with a cause
+function testNegative15(int|error v) returns string { // this function must return a result
+    match v {
+        error(_, _) => {
+            return "E";
+        }
+        _ => {
+            return "B";
+        }
+    }
+}
+
+function testNegative16(int|error v) returns int {
+    int x;
+    match v {
+        error("x") => {
+            x = 1;
+        }
+        _ => {
+            x = 2;
+        }
+    }
+    return x; // variable 'x' may not have been initialized
+}
