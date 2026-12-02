@@ -122,13 +122,7 @@ public final class ArrayUtils {
         return ValueCreator.createArrayValue(slicedArrType);
     }
 
-    /**
-     * Removes the whitespace characters allowed within a Ballerina Base16Literal or Base64Literal,
-     * i.e. tab (U+0009), line feed (U+000A), carriage return (U+000D) and space (U+0020).
-     *
-     * @param str the string to remove whitespace from
-     * @return the string without the whitespace characters, or the same string if it has none
-     */
+    // Removes the whitespace a Base16/Base64 literal allows: tab, LF, CR and space.
     public static String removeBinaryLiteralWhitespace(String str) {
         StringBuilder sb = null;
         for (int i = 0; i < str.length(); i++) {
