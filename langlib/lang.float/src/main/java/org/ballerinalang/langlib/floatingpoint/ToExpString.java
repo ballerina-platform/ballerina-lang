@@ -24,6 +24,7 @@ import io.ballerina.runtime.internal.utils.ErrorUtils;
 import io.ballerina.runtime.internal.utils.FloatUtils;
 
 import java.math.BigDecimal;
+import java.math.MathContext;
 import java.math.RoundingMode;
 import java.text.DecimalFormat;
 
@@ -79,17 +80,9 @@ public final class ToExpString {
 
         int exponent = (int) noOfFractionDigits;
 
-        int tens = 0;
-        if (xAbsValue != 0 && xAbsValue < 1) {
-            tens = calculatePowerForFloatLessThanOne(xAbsValue);
-        }
-
-        BigDecimal numberBigDecimal = new BigDecimal(x);
-        if (xAbsValue != 0 && xAbsValue < 1) {
-            numberBigDecimal  = numberBigDecimal.setScale(exponent + tens, RoundingMode.HALF_EVEN);
-        } else {
-            numberBigDecimal  = numberBigDecimal.setScale(exponent, RoundingMode.HALF_EVEN);
-        }
+        // Round once to (exponent + 1) significant digits so DecimalFormat does not round again.
+        BigDecimal numberBigDecimal = new BigDecimal(x)
+                .round(new MathContext(exponent + 1, RoundingMode.HALF_EVEN));
 
         return getScientificNotation(numberBigDecimal, exponent);
     }
