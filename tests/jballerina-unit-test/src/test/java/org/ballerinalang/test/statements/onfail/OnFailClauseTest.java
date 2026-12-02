@@ -52,6 +52,16 @@ public class OnFailClauseTest {
         BRunUtil.invoke(result, "testOnFailWithCheckpanicOfDifferentErrorInDoClause");
     }
 
+    @Test(description = "Test check inside foreach in both do and on-fail bodies")
+    public void testCheckInsideForeachAndOnFail() {
+        BRunUtil.invoke(result, "testCheckInsideForeachAndOnFail");
+    }
+
+    @Test(description = "Test check inside match and on-fail bodies")
+    public void testCheckInsideMatchAndOnFail() {
+        BRunUtil.invoke(result, "testCheckInsideMatchAndOnFail");
+    }
+
     @Test(description = "Test on-fail clause negative cases - v1")
     public void testOnFailClauseNegativeCaseV1() {
         CompileResult negativeResult = BCompileUtil.compile(

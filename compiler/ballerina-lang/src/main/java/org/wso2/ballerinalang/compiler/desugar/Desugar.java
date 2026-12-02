@@ -5534,8 +5534,25 @@ public class Desugar extends BLangNodeVisitor {
         return errorVarDef;
     }
 
+    private void setEnclosingOnFail() {
+        int currentOnFailIndex = this.enclosingOnFailClause.indexOf(this.onFailClause);
+        int enclosingOnFailIndex = currentOnFailIndex <= 0 ? this.enclosingOnFailClause.size() - 1
+                : (currentOnFailIndex - 1);
+        if (enclosingOnFailIndex >= 0 && !this.enclosingOnFailClause.isEmpty()) {
+            this.onFailClause = this.enclosingOnFailClause.get(enclosingOnFailIndex);
+        } else {
+            this.onFailClause = null;
+        }
+    }
+
     private BLangBlockStmt rewriteNestedOnFail(BLangOnFailClause onFailClause, BLangFail fail) {
         BLangOnFailClause currentOnFail = this.onFailClause;
+
+        if (!onFailClause.body.desugared) {
+            setEnclosingOnFail();
+            onFailClause.body = rewrite(onFailClause.body, env);
+            this.onFailClause = currentOnFail;
+        }
 
         BLangBlockStmt onFailBody = ASTBuilderUtil.createBlockStmt(onFailClause.pos);
         onFailBody.stmts.addAll(onFailClause.body.stmts);
@@ -5545,10 +5562,7 @@ public class Desugar extends BLangNodeVisitor {
 
         handleOnFailErrorVarDefNode(onFailClause.variableDefinitionNode, onFailBody, fail);
 
-        int currentOnFailIndex = this.enclosingOnFailClause.indexOf(this.onFailClause);
-        int enclosingOnFailIndex = currentOnFailIndex <= 0 ? this.enclosingOnFailClause.size() - 1
-                : (currentOnFailIndex - 1);
-        this.onFailClause = this.enclosingOnFailClause.get(enclosingOnFailIndex);
+        setEnclosingOnFail();
         onFailBody = rewrite(onFailBody, env);
         BLangFail failToEndBlock = new BLangFail();
         if (onFailClause.isInternal && fail.exprStmt != null) {
