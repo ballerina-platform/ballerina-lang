@@ -54,6 +54,13 @@ function testFromString() returns xml|error {
     return x/<CD>/<TITLE>;
 }
 
+function testFromStringKeepsPrefixes() {
+    // The elements have the same namespace and local name. Only the prefix is different.
+    string s = "<root xmlns:a=\"urn:x\" xmlns:b=\"urn:x\"><a:item/><b:item/><a:item/></root>";
+    xml x = checkpanic 'xml:fromString(s);
+    assertEquals(x.toString(), s);
+}
+
 function emptyConcatCall() returns xml {
     return 'xml:concat();
 }

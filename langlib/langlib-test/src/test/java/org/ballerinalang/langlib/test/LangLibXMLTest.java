@@ -88,6 +88,11 @@ public class LangLibXMLTest {
     }
 
     @Test
+    public void testFromStringKeepsPrefixes() {
+        BRunUtil.invoke(compileResult, "testFromStringKeepsPrefixes");
+    }
+
+    @Test
     public void testEmptyConcatCall() {
         Object returns = BRunUtil.invoke(compileResult, "emptyConcatCall");
         assertTrue(((BXml) returns).getNodeType() == XmlNodeType.SEQUENCE);
