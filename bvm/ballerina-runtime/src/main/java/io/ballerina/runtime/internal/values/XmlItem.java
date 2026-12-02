@@ -71,11 +71,6 @@ public final class XmlItem extends XmlValue implements BXmlItem {
     private QName name;
     private XmlSequence children;
     private final AttributeMapValueImpl attributes;
-    // Keep track of probable parents of xml element to detect probable cycles in xml.
-    // Most elements have at most one parent. To save memory, this field holds one of:
-    //   null                          - no parent has been added,
-    //   WeakReference<XmlItem>        - one parent,
-    //   List<WeakReference<XmlItem>>  - two or more parents.
     private Object probableParents;
 
     public XmlItem(QName name, XmlSequence children, boolean readonly) {
@@ -105,7 +100,6 @@ public final class XmlItem extends XmlValue implements BXmlItem {
     }
 
     public XmlItem(QName name, boolean readonly) {
-        // Start with no slots. The first child then creates a 1-slot array instead of a 10-slot one.
         XmlSequence children = new XmlSequence(new ArrayList<>(0));
         this.name = name;
         this.children = children;
