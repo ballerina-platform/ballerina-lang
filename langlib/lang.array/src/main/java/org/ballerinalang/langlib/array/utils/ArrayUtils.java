@@ -122,6 +122,23 @@ public final class ArrayUtils {
         return ValueCreator.createArrayValue(slicedArrType);
     }
 
+    // Removes the whitespace a Base16/Base64 literal allows: tab, LF, CR and space.
+    public static String removeBinaryLiteralWhitespace(String str) {
+        StringBuilder sb = null;
+        for (int i = 0; i < str.length(); i++) {
+            char c = str.charAt(i);
+            if (c == '\t' || c == '\n' || c == '\r' || c == ' ') {
+                if (sb == null) {
+                    sb = new StringBuilder(str.length() - 1);
+                    sb.append(str, 0, i);
+                }
+            } else if (sb != null) {
+                sb.append(c);
+            }
+        }
+        return sb == null ? str : sb.toString();
+    }
+
     private ArrayUtils() {
     }
 }
