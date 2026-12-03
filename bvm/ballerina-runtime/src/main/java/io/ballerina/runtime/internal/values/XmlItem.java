@@ -74,9 +74,6 @@ public final class XmlItem extends XmlValue implements BXmlItem {
 
     private QName name;
     private XmlSequence children;
-    // Most elements have no attributes, so the attribute map is created only when it is first needed.
-    // Until then this field is null. Use readAttributes() to read the attributes without creating the map,
-    // and getOrCreateAttributes() to get the map.
     private volatile AttributeMapValueImpl attributes;
     private Object probableParents;
 
@@ -87,8 +84,6 @@ public final class XmlItem extends XmlValue implements BXmlItem {
             addParent(child, this);
         }
         if (readonly) {
-            // This constructor gives a readonly element an attribute map that is not frozen. A map created
-            // later would be frozen, so create it now to keep that behaviour.
             attributes = new AttributeMapValueImpl(false);
         }
         this.type = PredefinedTypes.TYPE_ELEMENT;
@@ -138,32 +133,19 @@ public final class XmlItem extends XmlValue implements BXmlItem {
         getOrCreateAttributes().populateInitialValue(xmlnsPrefix, StringUtils.fromString(namespace));
     }
 
-    /**
-     * Returns the attributes of this element for reading. If the attribute map has not been created, this returns
-     * an empty map and does not create the attribute map. Do not change the returned map. Use
-     * {@link #getAttributesMap()} to change the attributes.
-     *
-     * @return the attributes of this element
-     */
+    // Returns the attributes without creating the map; don't modify the result.
     public Map<BString, BString> readAttributes() {
         AttributeMapValueImpl attributes = this.attributes;
         return attributes != null ? attributes : Collections.emptyMap();
     }
 
-    /**
-     * Returns the attribute map of this element, and creates it if it does not exist. The new map is frozen if this
-     * element is readonly.
-     *
-     * @return the attribute map of this element
-     */
+    // Returns the attribute map; creates it (frozen for a readonly element) if needed.
     private AttributeMapValueImpl getOrCreateAttributes() {
         AttributeMapValueImpl attributes = this.attributes;
         if (attributes != null) {
             return attributes;
         }
         AttributeMapValueImpl newAttributes = new AttributeMapValueImpl(this.type.isReadOnly());
-        // A readonly element can be used by many threads at the same time. If another thread created the map first,
-        // use that map, so that every caller gets the same map.
         if (ATTRIBUTES_UPDATER.compareAndSet(this, null, newAttributes)) {
             return newAttributes;
         }
@@ -278,7 +260,6 @@ public final class XmlItem extends XmlValue implements BXmlItem {
      */
     @Override
     public MapValue<BString, BString> getAttributesMap() {
-        // The caller can change the returned map, so it must be the map of this element.
         return getOrCreateAttributes();
     }
 
@@ -574,7 +555,6 @@ public final class XmlItem extends XmlValue implements BXmlItem {
         QName elemName = new QName(this.name.getNamespaceURI(), this.name.getLocalPart(), this.name.getPrefix());
         XmlItem xmlItem = new XmlItem(elemName, (XmlSequence) children.copy(refs));
 
-        // If this element has no attribute map, it has no attributes to copy.
         AttributeMapValueImpl attributes = this.attributes;
         if (attributes == null) {
             return xmlItem;
@@ -725,7 +705,6 @@ public final class XmlItem extends XmlValue implements BXmlItem {
     public void freezeDirect() {
         this.type = ReadOnlyUtils.setImmutableTypeAndGetEffectiveType(this.type);
         this.children.freezeDirect();
-        // If the attribute map does not exist yet, it is created frozen when it is first needed.
         AttributeMapValueImpl attributes = this.attributes;
         if (attributes != null) {
             attributes.freezeDirect();
@@ -772,8 +751,6 @@ public final class XmlItem extends XmlValue implements BXmlItem {
 
     @Override
     public int hashCode() {
-        // The attribute map is not used here. Its hash code is based on the object identity, so the hash code of
-        // this element would change when the map is created.
         return Objects.hash(name, children, probableParents);
     }
 

@@ -253,8 +253,6 @@ public class XmlTreeBuilder {
     private void populateAttributeMap(XMLStreamReader xmlStreamReader, XmlItem xmlItem, QName elemName) {
         int count = xmlStreamReader.getAttributeCount();
         int namespaceCount = xmlStreamReader.getNamespaceCount();
-        // If the element has no attributes, no namespace declarations and no prefix, nothing is added to the
-        // attribute map. Return early, so that the attribute map is not created.
         if (count == 0 && namespaceCount == 0 && elemName.getPrefix().isEmpty()) {
             return;
         }
