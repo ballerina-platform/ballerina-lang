@@ -49,6 +49,7 @@ import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReferenceFieldUpdater;
 
 import javax.xml.XMLConstants;
 import javax.xml.namespace.QName;
@@ -68,11 +69,13 @@ import static io.ballerina.runtime.internal.TypeChecker.isEqual;
  */
 public final class XmlItem extends XmlValue implements BXmlItem {
 
+    private static final AtomicReferenceFieldUpdater<XmlItem, AttributeMapValueImpl> ATTRIBUTES_UPDATER =
+            AtomicReferenceFieldUpdater.newUpdater(XmlItem.class, AttributeMapValueImpl.class, "attributes");
+
     private QName name;
     private XmlSequence children;
-    private final AttributeMapValueImpl attributes;
-    // Keep track of probable parents of xml element to detect probable cycles in xml.
-    private final List<WeakReference<XmlItem>> probableParents;
+    private volatile AttributeMapValueImpl attributes;
+    private Object probableParents;
 
     public XmlItem(QName name, XmlSequence children, boolean readonly) {
         this.name = name;
@@ -80,11 +83,12 @@ public final class XmlItem extends XmlValue implements BXmlItem {
         for (BXml child : children.children) {
             addParent(child, this);
         }
-        attributes = new AttributeMapValueImpl(false);
-        addDefaultNamespaceAttribute(name, attributes);
-        probableParents = new ArrayList<>();
+        if (readonly) {
+            attributes = new AttributeMapValueImpl(false);
+        }
         this.type = PredefinedTypes.TYPE_ELEMENT;
         this.type = readonly ? PredefinedTypes.TYPE_READONLY_ELEMENT : PredefinedTypes.TYPE_ELEMENT;
+        addDefaultNamespaceAttribute(name);
     }
 
     public XmlItem(QName name, XmlSequence children) {
@@ -102,19 +106,18 @@ public final class XmlItem extends XmlValue implements BXmlItem {
     }
 
     public XmlItem(QName name, boolean readonly) {
-        XmlSequence children = new XmlSequence(new ArrayList<>());
+        XmlSequence children = new XmlSequence(new ArrayList<>(0));
         this.name = name;
         this.children = children;
         for (BXml child : children.children) {
             addParent(child, this);
         }
-        attributes = new AttributeMapValueImpl(readonly);
-        addDefaultNamespaceAttribute(name, attributes);
-        probableParents = new ArrayList<>();
 
         this.type = readonly ? PredefinedTypes.TYPE_READONLY_ELEMENT : PredefinedTypes.TYPE_ELEMENT;
+        addDefaultNamespaceAttribute(name);
     }
-    private void addDefaultNamespaceAttribute(QName name, AttributeMapValueImpl attributes) {
+
+    private void addDefaultNamespaceAttribute(QName name) {
         String namespace = name.getNamespaceURI();
         if (namespace == null || namespace.isEmpty()) {
             return;
@@ -127,7 +130,26 @@ public final class XmlItem extends XmlValue implements BXmlItem {
         } else {
             xmlnsPrefix = StringUtils.fromString(XMLNS_NS_URI_PREFIX + prefix);
         }
-        attributes.populateInitialValue(xmlnsPrefix, StringUtils.fromString(namespace));
+        getOrCreateAttributes().populateInitialValue(xmlnsPrefix, StringUtils.fromString(namespace));
+    }
+
+    // Returns the attributes without creating the map; don't modify the result.
+    public Map<BString, BString> readAttributes() {
+        AttributeMapValueImpl attributes = this.attributes;
+        return attributes != null ? attributes : Collections.emptyMap();
+    }
+
+    // Returns the attribute map; creates it (frozen for a readonly element) if needed.
+    private AttributeMapValueImpl getOrCreateAttributes() {
+        AttributeMapValueImpl attributes = this.attributes;
+        if (attributes != null) {
+            return attributes;
+        }
+        AttributeMapValueImpl newAttributes = new AttributeMapValueImpl(this.type.isReadOnly());
+        if (ATTRIBUTES_UPDATER.compareAndSet(this, null, newAttributes)) {
+            return newAttributes;
+        }
+        return this.attributes;
     }
 
     /**
@@ -201,6 +223,7 @@ public final class XmlItem extends XmlValue implements BXmlItem {
      */
     @Override
     public BString getAttribute(String localName, String namespace, String prefix) {
+        Map<BString, BString> attributes = readAttributes();
         if (prefix != null && !prefix.isEmpty()) {
             BString xmlnsPrefix;
             if (prefix.equals(XMLConstants.XMLNS_ATTRIBUTE)) {
@@ -229,7 +252,7 @@ public final class XmlItem extends XmlValue implements BXmlItem {
             ReadOnlyUtils.handleInvalidUpdate(XML_LANG_LIB);
         }
 
-        attributes.setAttribute(localName, namespaceUri, prefix, value, false);
+        getOrCreateAttributes().setAttribute(localName, namespaceUri, prefix, value, false);
     }
 
     /**
@@ -237,7 +260,7 @@ public final class XmlItem extends XmlValue implements BXmlItem {
      */
     @Override
     public MapValue<BString, BString> getAttributesMap() {
-        return this.attributes;
+        return getOrCreateAttributes();
     }
 
     /**
@@ -361,12 +384,38 @@ public final class XmlItem extends XmlValue implements BXmlItem {
     // xml literal syntax, or after ensuring the new xml tree is not cyclic.
     private void addParent(BXml child, XmlItem thisElem) {
         if (child.getNodeType() == ELEMENT) {
-            ((XmlItem) child).probableParents.add(new WeakReference<>(thisElem));
+            ((XmlItem) child).addProbableParent(thisElem);
         }
     }
 
+    @SuppressWarnings("unchecked")
+    private void addProbableParent(XmlItem parent) {
+        WeakReference<XmlItem> parentRef = new WeakReference<>(parent);
+        if (probableParents == null) {
+            probableParents = parentRef;
+        } else if (probableParents instanceof WeakReference<?> firstParentRef) {
+            List<WeakReference<XmlItem>> parents = new ArrayList<>(2);
+            parents.add((WeakReference<XmlItem>) firstParentRef);
+            parents.add(parentRef);
+            probableParents = parents;
+        } else {
+            ((List<WeakReference<XmlItem>>) probableParents).add(parentRef);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<WeakReference<XmlItem>> getProbableParents() {
+        if (probableParents == null) {
+            return List.of();
+        }
+        if (probableParents instanceof WeakReference<?> parentRef) {
+            return List.of((WeakReference<XmlItem>) parentRef);
+        }
+        return (List<WeakReference<XmlItem>>) probableParents;
+    }
+
     private void ensureAcyclicGraph(BXml newSubTree, XmlItem current) {
-        for (WeakReference<XmlItem> probableParentRef : current.probableParents) {
+        for (WeakReference<XmlItem> probableParentRef : current.getProbableParents()) {
             XmlItem parent = probableParentRef.get();
             // probable parent is the actual parent.
             if (parent.children.children.contains(current)) {
@@ -506,8 +555,13 @@ public final class XmlItem extends XmlValue implements BXmlItem {
         QName elemName = new QName(this.name.getNamespaceURI(), this.name.getLocalPart(), this.name.getPrefix());
         XmlItem xmlItem = new XmlItem(elemName, (XmlSequence) children.copy(refs));
 
+        AttributeMapValueImpl attributes = this.attributes;
+        if (attributes == null) {
+            return xmlItem;
+        }
+
         MapValue<BString, BString> attributesMap = xmlItem.getAttributesMap();
-        MapValue<BString, BString> copy = (MapValue<BString, BString>) this.getAttributesMap().copy(refs);
+        MapValue<BString, BString> copy = (MapValue<BString, BString>) attributes.copy(refs);
         if (attributesMap instanceof MapValueImpl<BString, BString> map) {
             map.putAll((Map<BString, BString>) copy);
         } else {
@@ -516,7 +570,7 @@ public final class XmlItem extends XmlValue implements BXmlItem {
             }
         }
 
-        if (getAttributesMap().isFrozen()) {
+        if (attributes.isFrozen()) {
             attributesMap.freezeDirect();
         }
         return xmlItem;
@@ -560,7 +614,7 @@ public final class XmlItem extends XmlValue implements BXmlItem {
 
     @Override
     protected void setAttributeOnInitialization(String localName, String namespace, String prefix, String value) {
-        attributes.setAttribute(localName, namespace, prefix, value, true);
+        getOrCreateAttributes().setAttribute(localName, namespace, prefix, value, true);
     }
 
     /**
@@ -572,7 +626,10 @@ public final class XmlItem extends XmlValue implements BXmlItem {
             ReadOnlyUtils.handleInvalidUpdate(XML_LANG_LIB);
         }
 
-        attributes.remove(qname);
+        AttributeMapValueImpl attributes = this.attributes;
+        if (attributes != null) {
+            attributes.remove(qname);
+        }
     }
 
     /**
@@ -624,7 +681,14 @@ public final class XmlItem extends XmlValue implements BXmlItem {
         }
 
         XmlItem item = (XmlItem) removedItem;
-        for (Iterator<WeakReference<XmlItem>> iterator = item.probableParents.iterator(); iterator.hasNext();) {
+        if (item.probableParents instanceof WeakReference<?> parentRef) {
+            if (parentRef.get() == this) {
+                parentRef.clear();
+                item.probableParents = null;
+            }
+            return;
+        }
+        for (Iterator<WeakReference<XmlItem>> iterator = item.getProbableParents().iterator(); iterator.hasNext();) {
             WeakReference<XmlItem> probableParent = iterator.next();
             XmlItem parent = probableParent.get();
             if (parent == this) {
@@ -641,7 +705,10 @@ public final class XmlItem extends XmlValue implements BXmlItem {
     public void freezeDirect() {
         this.type = ReadOnlyUtils.setImmutableTypeAndGetEffectiveType(this.type);
         this.children.freezeDirect();
-        this.attributes.freezeDirect();
+        AttributeMapValueImpl attributes = this.attributes;
+        if (attributes != null) {
+            attributes.freezeDirect();
+        }
         this.typedesc = null;
     }
 
@@ -684,7 +751,7 @@ public final class XmlItem extends XmlValue implements BXmlItem {
 
     @Override
     public int hashCode() {
-        return Objects.hash(name, children, attributes, probableParents);
+        return Objects.hash(name, children, probableParents);
     }
 
     /**
@@ -700,7 +767,7 @@ public final class XmlItem extends XmlValue implements BXmlItem {
             if (!(rhsXMLItem.getQName().equals(this.getQName()))) {
                 return false;
             }
-            if (!(rhsXMLItem.getAttributesMap().entrySet().equals(this.getAttributesMap().entrySet()))) {
+            if (!(rhsXMLItem.readAttributes().entrySet().equals(this.readAttributes().entrySet()))) {
                 return false;
             }
             return isEqual(rhsXMLItem.getChildrenSeq(), this.getChildrenSeq());

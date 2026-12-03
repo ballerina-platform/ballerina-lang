@@ -385,7 +385,7 @@ public class BallerinaXmlSerializer extends OutputStream {
                                               Map<String, String> nsPrefixMap,
                                               Map<String, String> attributeMap) {
         // Extract namespace entries
-        for (Map.Entry<BString, BString> attributeEntry : xmlValue.getAttributesMap().entrySet()) {
+        for (Map.Entry<BString, BString> attributeEntry : xmlValue.readAttributes().entrySet()) {
             String key = attributeEntry.getKey().getValue();
             if (key.startsWith(XMLNS_NS_URI_PREFIX)) {
                 int closingCurly = key.indexOf('}');
