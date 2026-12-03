@@ -5625,6 +5625,12 @@ public class BallerinaParser extends AbstractParser {
                     operator = parseBinaryOperator();
                 }
 
+                // Relational operators are non-associative. Hence `a < b < c` is invalid.
+                if (nextOperatorPrecedence == OperatorPrecedence.BINARY_COMPARE && isRelationalExpr(lhsExpr)) {
+                    operator = SyntaxErrors.addDiagnostic(operator,
+                            DiagnosticErrorCode.ERROR_CHAINED_RELATIONAL_OPERATORS);
+                }
+
                 // Treat everything else as binary expression.
 
                 // Parse the expression that follows the binary operator, until a operator with different precedence
@@ -5641,6 +5647,24 @@ public class BallerinaParser extends AbstractParser {
         // Then continue the operators with the same precedence level.
         return parseExpressionRhsInternal(currentPrecedenceLevel, newLhsExpr, isRhsExpr, allowActions, isInMatchGuard,
                 isInConditionalExpr);
+    }
+
+    /**
+     * Check whether the given expression is a relational expression, i.e. a binary expression with one of the
+     * `<`, `>`, `<=`, `>=` operators, or a type test expression. These operators are non-associative.
+     *
+     * @param expr Expression to check
+     * @return <code>true</code> if the expression is a relational expression. <code>false</code> otherwise
+     */
+    private boolean isRelationalExpr(STNode expr) {
+        return switch (expr.kind) {
+            case TYPE_TEST_EXPRESSION -> true;
+            case BINARY_EXPRESSION -> switch (((STBinaryExpressionNode) expr).operator.kind) {
+                case LT_TOKEN, GT_TOKEN, LT_EQUAL_TOKEN, GT_EQUAL_TOKEN -> true;
+                default -> false;
+            };
+            default -> false;
+        };
     }
 
     private STNode recoverExpressionRhs(OperatorPrecedence currentPrecedenceLevel, STNode lhsExpr, boolean isRhsExpr,
@@ -8652,6 +8676,11 @@ public class BallerinaParser extends AbstractParser {
      */
     private STNode parseTypeTestExpression(STNode lhsExpr, boolean isInConditionalExpr) {
         STNode isOrNotIsKeyword = parseIsOrNotIsKeyword();
+        // Relational operators are non-associative. Hence `a < b is T` is invalid.
+        if (isRelationalExpr(lhsExpr)) {
+            isOrNotIsKeyword = SyntaxErrors.addDiagnostic(isOrNotIsKeyword,
+                    DiagnosticErrorCode.ERROR_CHAINED_RELATIONAL_OPERATORS);
+        }
         STNode typeDescriptor = parseTypeDescriptorInExpression(isInConditionalExpr);
         return STNodeFactory.createTypeTestExpressionNode(lhsExpr, isOrNotIsKeyword, typeDescriptor);
     }

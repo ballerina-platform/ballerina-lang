@@ -1183,6 +1183,10 @@
                             },
                             {
                               "kind": "GT_TOKEN",
+                              "hasDiagnostics": true,
+                              "diagnostics": [
+                                "ERROR_CHAINED_RELATIONAL_OPERATORS"
+                              ],
                               "trailingMinutiae": [
                                 {
                                   "kind": "WHITESPACE_MINUTIAE",
@@ -1974,6 +1978,10 @@
                             },
                             {
                               "kind": "GT_TOKEN",
+                              "hasDiagnostics": true,
+                              "diagnostics": [
+                                "ERROR_CHAINED_RELATIONAL_OPERATORS"
+                              ],
                               "trailingMinutiae": [
                                 {
                                   "kind": "WHITESPACE_MINUTIAE",
