@@ -58,7 +58,6 @@ import org.wso2.ballerinalang.compiler.tree.statements.BLangIf;
 import org.wso2.ballerinalang.compiler.tree.statements.BLangPanic;
 import org.wso2.ballerinalang.compiler.tree.statements.BLangRollback;
 import org.wso2.ballerinalang.compiler.tree.statements.BLangSimpleVariableDef;
-import org.wso2.ballerinalang.compiler.tree.statements.BLangStatement;
 import org.wso2.ballerinalang.compiler.tree.statements.BLangTransaction;
 import org.wso2.ballerinalang.compiler.tree.types.BLangErrorType;
 import org.wso2.ballerinalang.compiler.tree.types.BLangValueType;
@@ -69,7 +68,6 @@ import org.wso2.ballerinalang.compiler.util.Names;
 import java.util.ArrayList;
 import java.util.List;
 
-import static io.ballerina.runtime.api.constants.RuntimeConstants.UNDERSCORE;
 import static org.ballerinalang.model.symbols.SymbolOrigin.VIRTUAL;
 import static org.wso2.ballerinalang.compiler.desugar.ASTBuilderUtil.createStatementExpression;
 import static org.wso2.ballerinalang.compiler.util.Names.BEGIN_REMOTE_PARTICIPANT;
@@ -90,7 +88,6 @@ import static org.wso2.ballerinalang.compiler.util.Names.TRANSACTION_INFO_RECORD
 public class TransactionDesugar extends BLangNodeVisitor {
 
     private static final CompilerContext.Key<TransactionDesugar> TRANSACTION_DESUGAR_KEY = new CompilerContext.Key<>();
-    private static final String SHOULD_CLEANUP_SYMBOL = "$shouldCleanUp$";
     private final Desugar desugar;
     private final SymbolTable symTable;
     private final SymbolResolver symResolver;
@@ -102,7 +99,6 @@ public class TransactionDesugar extends BLangNodeVisitor {
     private SymbolEnv env;
     private BLangBlockStmt result;
     private BLangSimpleVarRef prevAttemptInfoRef;
-    private BLangSimpleVarRef shouldCleanUpVariableRef;
     private BLangExpression transactionID;
     private String uniqueId;
     private BLangLiteral trxBlockId;
@@ -141,14 +137,12 @@ public class TransactionDesugar extends BLangNodeVisitor {
         this.uniqueId = uniqueId;
         BLangExpression trxId = this.transactionID;
         BLangSimpleVarRef attemptVarRef = this.prevAttemptInfoRef;
-        BLangSimpleVarRef prevShouldCleanUp = shouldCleanUpVariableRef;
         SymbolEnv symbolEnv =  this.env;
         this.env = env;
         node.accept(this);
         this.uniqueId = id;
         this.transactionID = trxId;
         this.prevAttemptInfoRef = attemptVarRef;
-        this.shouldCleanUpVariableRef = prevShouldCleanUp;
         this.env = symbolEnv;
         this.trxBlockId = currentTrxBlockIdDef;
         return result;
@@ -162,18 +156,6 @@ public class TransactionDesugar extends BLangNodeVisitor {
     private BLangBlockStmt desugarTransactionBody(BLangTransaction transactionNode, SymbolEnv env, Location pos) {
         BLangBlockStmt transactionBlockStmt = ASTBuilderUtil.createBlockStmt(pos);
         transactionBlockStmt.scope = transactionNode.transactionBody.scope;
-
-        //boolean $shouldCleanUp$ = false;
-        BVarSymbol shouldCleanUpSymbol = new BVarSymbol(0, new Name(SHOULD_CLEANUP_SYMBOL + UNDERSCORE + uniqueId),
-                env.scope.owner.pkgID, symTable.booleanType, env.scope.owner, pos, VIRTUAL);
-        BLangSimpleVariable shouldCleanUpVariable =
-                ASTBuilderUtil.createVariable(pos, SHOULD_CLEANUP_SYMBOL + UNDERSCORE + uniqueId, symTable.booleanType,
-                        ASTBuilderUtil.createLiteral(pos, symTable.booleanType, false), shouldCleanUpSymbol);
-        shouldCleanUpVariable.symbol.closure = true;
-        BLangSimpleVariableDef shouldCleanUpVariableDef = ASTBuilderUtil.createVariableDef(pos,
-                shouldCleanUpVariable);
-        transactionBlockStmt.stmts.add(shouldCleanUpVariableDef);
-        shouldCleanUpVariableRef = ASTBuilderUtil.createVariableRef(pos, shouldCleanUpVariable.symbol);
 
         if (transactionNode.prevAttemptInfo == null) {
             //transactions:Info? prevAttempt = ();
@@ -200,7 +182,6 @@ public class TransactionDesugar extends BLangNodeVisitor {
         transactionIDVariable.symbol.closure = true;
 
         transactionBlockStmt.scope.define(transactionIDVarSymbol.name, transactionIDVarSymbol);
-        transactionBlockStmt.scope.define(shouldCleanUpVariable.symbol.name, shouldCleanUpVariable.symbol);
 
         BType transactionReturnType = symTable.errorOrNilType;
 
@@ -258,19 +239,7 @@ public class TransactionDesugar extends BLangNodeVisitor {
         transactionNode.transactionBody.stmts.add(0, startTrxAssignment);
         transactionNode.transactionBody.stmts.add(1, infoAssignment);
 
-        // if ($shouldCleanUp$) {
-        //      cleanupTransactionContext();
-        // }
-        BLangIf cleanValidationIf = ASTBuilderUtil.createIfStmt(pos, transactionBlockStmt);
-        BLangGroupExpr cleanValidationGroupExpr = new BLangGroupExpr();
-        cleanValidationGroupExpr.expression = ASTBuilderUtil.createVariableRef(pos, shouldCleanUpVariable.symbol);
-        cleanValidationIf.expr = cleanValidationGroupExpr;
-        cleanValidationIf.body = ASTBuilderUtil.createBlockStmt(pos);
-        BLangExpressionStmt stmt = ASTBuilderUtil.createExpressionStmt(pos, cleanValidationIf.body);
-        stmt.expr = createCleanupTrxStmt(pos, this.trxBlockId);
-
         // at this point ;
-        // boolean $shouldCleanUp$ = false;
         // transactions:Info? prevAttempt = ();
         // string transactionId = "";
         // error? $trapResult = trap {
@@ -281,9 +250,6 @@ public class TransactionDesugar extends BLangNodeVisitor {
         //                            }
         // if($trapResult$ is error) {
         //     panic $trapResult$;
-        // }
-        // if ($shouldCleanUp$) {
-        //      cleanupTransactionContext(1);
         // }
         return desugar.rewrite(transactionBlockStmt, env);
     }
@@ -405,7 +371,6 @@ public class TransactionDesugar extends BLangNodeVisitor {
 
     //  commit or rollback was not executed and fail(e) or panic(e) returned, so rollback
     //    if (($trxError$ is error) && !($trxError$ is TransactionError) && transactional) {
-    //        $shouldCleanUp$ = true;
     //        check panic rollback $trxError$;
     //    }
     void createRollbackIfFailed(Location pos, BLangBlockStmt onFailBodyBlock,
@@ -467,7 +432,6 @@ public class TransactionDesugar extends BLangNodeVisitor {
 
         // at this point;
         //    if (($trxError$ is error) && !($trxError$ is TransactionError) && transactional) {
-        //        $shouldCleanUp$ = true;
         //        check panic rollback $trxError$;
         //    }
     }
@@ -521,7 +485,7 @@ public class TransactionDesugar extends BLangNodeVisitor {
         //at this point,
         //
         // rollbackTransaction(transactionBlockID);
-        // $shouldCleanUp$ = true;
+        // cleanupTransactionContext(transactionBlockID);
         return rollbackStmtExpr;
     }
 
@@ -576,7 +540,7 @@ public class TransactionDesugar extends BLangNodeVisitor {
 
         // Successful commit operation
         // if(commitResult is string) {
-        //      $shouldCleanUp$ = true;
+        //      cleanupTransactionContext(transactionBlockID);
         // } else {
         //      $outputVar$ = commitResult;
         // }
@@ -590,16 +554,15 @@ public class TransactionDesugar extends BLangNodeVisitor {
                 stringType);
         commitResultValidationIf.expr = commitResultValidationGroupExpr;
         commitResultValidationIf.body = ASTBuilderUtil.createBlockStmt(pos);
-        BLangStatement shouldCleanUpStmt = ASTBuilderUtil.createAssignmentStmt(pos, shouldCleanUpVariableRef,
-                ASTBuilderUtil.createLiteral(pos, symTable.booleanType, true));
-        commitResultValidationIf.body.addStatement(shouldCleanUpStmt);
+        BLangExpressionStmt cleanUpStmt = ASTBuilderUtil.createExpressionStmt(pos, commitResultValidationIf.body);
+        cleanUpStmt.expr = createCleanupTrxStmt(pos, trxBlockId);
         commitResultValidationIf.elseStmt = ASTBuilderUtil.createAssignmentStmt(pos, outputVarRef, commitResultVarRef);
 
         // Create failure validation
         //if(!isFailed) {
         //   string|error commitResult = endTransaction(transactionID, transactionBlockID);
         //   if(commitResult is string) {
-        //      $shouldCleanUp$ = true;
+        //      cleanupTransactionContext(transactionBlockID);
         //   } else {
         //      $outputVar$ = commitResult;
         //   }
@@ -627,7 +590,7 @@ public class TransactionDesugar extends BLangNodeVisitor {
         // if(!isFailed) {
         //   string|error commitResult = endTransaction(transactionID, transactionBlockID);
         //   if(commitResult is string) {
-        //      $shouldCleanUp$ = true;
+        //      cleanupTransactionContext(transactionBlockID);
         //   } else {
         //      $outputVar$ = commitResult;
         //   }
