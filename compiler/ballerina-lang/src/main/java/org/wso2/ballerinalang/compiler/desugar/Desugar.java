@@ -5824,7 +5824,6 @@ public class Desugar extends BLangNodeVisitor {
         trxOnFailClause.body.scope.define(trxOnFailErrorSym.name, trxOnFailErrorSym);
 
         // if (($trxError$ is error) && !($trxError$ is TransactionError) && transctional) {
-        //     $shouldCleanUp$ = true;
         //     check panic rollback $trxError$;
         // }
         transactionDesugar.createRollbackIfFailed(pos, trxOnFailClause.body, trxOnFailErrorSym,
@@ -5859,7 +5858,6 @@ public class Desugar extends BLangNodeVisitor {
         // at this point;
         // on fail error $trxError$ {
         //     if (($trxError$ is error) && !($trxError$ is TransactionError) && transactional) {
-        //          $shouldCleanUp$ = true;
         //          check panic rollback $trxError$;
         //      }
         // }
@@ -5912,7 +5910,6 @@ public class Desugar extends BLangNodeVisitor {
 
             // on fail error $trxError$ {
             //     if (($trxError$ is error) && !($trxError$ is TransactionError) && transactional) {
-            //          $shouldCleanUp$ = true;
             //          check panic rollback $trxError$;
             //      }
             // }
@@ -5941,7 +5938,6 @@ public class Desugar extends BLangNodeVisitor {
             //
             // boolean $shouldPanic$ = false;
             // do {
-            //      boolean $shouldCleanUp$ = false;
             //      transactions:Info? prevAttempt = ();
             //      string transactionId = "";
             //      error? $trapResult = trap {
@@ -5954,12 +5950,8 @@ public class Desugar extends BLangNodeVisitor {
             //          $shouldPanic$ = true;
             //          error $trxError$ = <error> $trapResult$;
             //      }
-            //      if ($shouldCleanUp$) {
-            //          cleanupTransactionContext(1);
-            //      }
             // } on fail error $trxError$ {
             //     if (($trxError$ is error) && !($trxError$ is TransactionError) && transactional) {
-            //          $shouldCleanUp$ = true;
             //          check panic rollback $trxError$;
             //      }
             // }
