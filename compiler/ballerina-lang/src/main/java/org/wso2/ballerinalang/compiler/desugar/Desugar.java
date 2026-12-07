@@ -5806,7 +5806,8 @@ public class Desugar extends BLangNodeVisitor {
 
 
     private BLangOnFailClause createTrxInternalOnFail(Location pos, BLangSimpleVarRef shouldPanicRef,
-                                                      BLangSimpleVarRef shouldRetryRef) {
+                                                      BLangSimpleVarRef shouldRetryRef,
+                                                      BLangSimpleVarRef committedRef) {
         BLangOnFailClause trxOnFailClause = (BLangOnFailClause) TreeBuilder.createOnFailClauseNode();
         trxOnFailClause.pos = pos;
         trxOnFailClause.body = ASTBuilderUtil.createBlockStmt(pos);
@@ -5823,11 +5824,11 @@ public class Desugar extends BLangNodeVisitor {
                 trxOnFailError);
         trxOnFailClause.body.scope.define(trxOnFailErrorSym.name, trxOnFailErrorSym);
 
-        // if (($trxError$ is error) && !($trxError$ is TransactionError) && transctional) {
+        // if (($trxError$ is error) && !($trxError$ is TransactionError) && !$committed$ && transactional) {
         //     check panic rollback $trxError$;
         // }
         transactionDesugar.createRollbackIfFailed(pos, trxOnFailClause.body, trxOnFailErrorSym,
-                trxBlockId, shouldRetryRef);
+                trxBlockId, shouldRetryRef, committedRef);
 
         BLangGroupExpr shouldNotPanic = new BLangGroupExpr();
         shouldNotPanic.setBType(symTable.booleanType);
@@ -5857,7 +5858,7 @@ public class Desugar extends BLangNodeVisitor {
 
         // at this point;
         // on fail error $trxError$ {
-        //     if (($trxError$ is error) && !($trxError$ is TransactionError) && transactional) {
+        //     if (($trxError$ is error) && !($trxError$ is TransactionError) && !$committed$ && transactional) {
         //          check panic rollback $trxError$;
         //      }
         // }
@@ -5909,7 +5910,7 @@ public class Desugar extends BLangNodeVisitor {
                     shouldPanicVarSymbol);
 
             // on fail error $trxError$ {
-            //     if (($trxError$ is error) && !($trxError$ is TransactionError) && transactional) {
+            //     if (($trxError$ is error) && !($trxError$ is TransactionError) && !$committed$ && transactional) {
             //          check panic rollback $trxError$;
             //      }
             // }
@@ -5918,15 +5919,18 @@ public class Desugar extends BLangNodeVisitor {
             // } else {
             //      panic $trxError$;
             // }
+            BLangSimpleVariableDef committedVarDef =
+                    transactionDesugar.createCommittedVarDef(env, transactionNode.pos, uniqueId);
             BLangOnFailClause trxInternalOnFail = createTrxInternalOnFail(transactionNode.pos, shouldPanicRef,
-                    this.shouldRetryRef);
+                    this.shouldRetryRef,
+                    ASTBuilderUtil.createVariableRef(transactionNode.pos, committedVarDef.var.symbol));
             enclosingShouldPanic.put(trxInternalOnFail, shouldPanicRef);
 
             boolean userDefinedOnFailAvbl = this.onFailClause != null;
             analyzeOnFailClause(trxInternalOnFail, transactionNode.transactionBody);
 
             BLangBlockStmt transactionStmtBlock =
-                    transactionDesugar.rewrite(transactionNode, trxBlockId, env, uniqueId);
+                    transactionDesugar.rewrite(transactionNode, trxBlockId, env, uniqueId, committedVarDef);
 
             transactionStmtBlock.stmts.add(0, shouldPanicDef);
             transactionStmtBlock.scope.define(shouldPanicVarSymbol.name, shouldPanicVarSymbol);
@@ -5938,6 +5942,7 @@ public class Desugar extends BLangNodeVisitor {
             //
             // boolean $shouldPanic$ = false;
             // do {
+            //      boolean $committed$ = false;
             //      transactions:Info? prevAttempt = ();
             //      string transactionId = "";
             //      error? $trapResult = trap {
@@ -5951,7 +5956,7 @@ public class Desugar extends BLangNodeVisitor {
             //          error $trxError$ = <error> $trapResult$;
             //      }
             // } on fail error $trxError$ {
-            //     if (($trxError$ is error) && !($trxError$ is TransactionError) && transactional) {
+            //     if (($trxError$ is error) && !($trxError$ is TransactionError) && !$committed$ && transactional) {
             //          check panic rollback $trxError$;
             //      }
             // }

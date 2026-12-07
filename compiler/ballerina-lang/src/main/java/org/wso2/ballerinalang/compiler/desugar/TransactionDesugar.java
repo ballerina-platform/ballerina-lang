@@ -88,6 +88,7 @@ import static org.wso2.ballerinalang.compiler.util.Names.TRANSACTION_INFO_RECORD
 public class TransactionDesugar extends BLangNodeVisitor {
 
     private static final CompilerContext.Key<TransactionDesugar> TRANSACTION_DESUGAR_KEY = new CompilerContext.Key<>();
+    private static final String COMMITTED_SYMBOL = "$committed$_";
     private final Desugar desugar;
     private final SymbolTable symTable;
     private final SymbolResolver symResolver;
@@ -99,6 +100,7 @@ public class TransactionDesugar extends BLangNodeVisitor {
     private SymbolEnv env;
     private BLangBlockStmt result;
     private BLangSimpleVarRef prevAttemptInfoRef;
+    private BLangSimpleVariableDef committedVarDef;
     private BLangExpression transactionID;
     private String uniqueId;
     private BLangLiteral trxBlockId;
@@ -130,19 +132,22 @@ public class TransactionDesugar extends BLangNodeVisitor {
     }
 
     public BLangBlockStmt rewrite (BLangNode node, BLangLiteral trxBlockIdDef, SymbolEnv env,
-                                   String uniqueId) {
+                                   String uniqueId, BLangSimpleVariableDef committedVarDef) {
         BLangLiteral currentTrxBlockIdDef = this.trxBlockId;
         this.trxBlockId = trxBlockIdDef;
         String id = this.uniqueId;
         this.uniqueId = uniqueId;
         BLangExpression trxId = this.transactionID;
         BLangSimpleVarRef attemptVarRef = this.prevAttemptInfoRef;
+        BLangSimpleVariableDef prevCommittedVarDef = this.committedVarDef;
+        this.committedVarDef = committedVarDef;
         SymbolEnv symbolEnv =  this.env;
         this.env = env;
         node.accept(this);
         this.uniqueId = id;
         this.transactionID = trxId;
         this.prevAttemptInfoRef = attemptVarRef;
+        this.committedVarDef = prevCommittedVarDef;
         this.env = symbolEnv;
         this.trxBlockId = currentTrxBlockIdDef;
         return result;
@@ -156,6 +161,10 @@ public class TransactionDesugar extends BLangNodeVisitor {
     private BLangBlockStmt desugarTransactionBody(BLangTransaction transactionNode, SymbolEnv env, Location pos) {
         BLangBlockStmt transactionBlockStmt = ASTBuilderUtil.createBlockStmt(pos);
         transactionBlockStmt.scope = transactionNode.transactionBody.scope;
+
+        // boolean $committed$ = false;
+        transactionBlockStmt.stmts.add(committedVarDef);
+        transactionBlockStmt.scope.define(committedVarDef.var.symbol.name, committedVarDef.var.symbol);
 
         if (transactionNode.prevAttemptInfo == null) {
             //transactions:Info? prevAttempt = ();
@@ -240,6 +249,7 @@ public class TransactionDesugar extends BLangNodeVisitor {
         transactionNode.transactionBody.stmts.add(1, infoAssignment);
 
         // at this point ;
+        // boolean $committed$ = false;
         // transactions:Info? prevAttempt = ();
         // string transactionId = "";
         // error? $trapResult = trap {
@@ -358,6 +368,16 @@ public class TransactionDesugar extends BLangNodeVisitor {
                 prevAttemptVarSymbol);
     }
 
+    BLangSimpleVariableDef createCommittedVarDef(SymbolEnv env, Location pos, String uniqueId) {
+        String name = COMMITTED_SYMBOL + uniqueId;
+        BVarSymbol committedSymbol = new BVarSymbol(0, new Name(name), env.scope.owner.pkgID, symTable.booleanType,
+                env.scope.owner, pos, VIRTUAL);
+        committedSymbol.closure = true;
+        BLangSimpleVariable committedVariable = ASTBuilderUtil.createVariable(pos, name, symTable.booleanType,
+                ASTBuilderUtil.createLiteral(pos, symTable.booleanType, false), committedSymbol);
+        return ASTBuilderUtil.createVariableDef(pos, committedVariable);
+    }
+
     BLangBlockStmt desugar(BLangRollback rollbackNode, BLangLiteral transactionBlockID,
                            BLangSimpleVarRef shouldRetryRef) {
         // Rollback desugar implementation
@@ -370,12 +390,12 @@ public class TransactionDesugar extends BLangNodeVisitor {
     }
 
     //  commit or rollback was not executed and fail(e) or panic(e) returned, so rollback
-    //    if (($trxError$ is error) && !($trxError$ is TransactionError) && transactional) {
+    //    if (($trxError$ is error) && !($trxError$ is TransactionError) && !$committed$ && transactional) {
     //        check panic rollback $trxError$;
     //    }
     void createRollbackIfFailed(Location pos, BLangBlockStmt onFailBodyBlock,
                                 BSymbol trxFuncResultSymbol, BLangLiteral trxBlockId,
-                                BLangSimpleVarRef shouldRetryRef) {
+                                BLangSimpleVarRef shouldRetryRef, BLangSimpleVarRef committedRef) {
         BLangIf rollbackCheck = (BLangIf) TreeBuilder.createIfElseStatementNode();
         rollbackCheck.pos = pos;
         int stmtIndex = onFailBodyBlock.stmts.isEmpty() ? 0 : 1;
@@ -405,13 +425,19 @@ public class TransactionDesugar extends BLangNodeVisitor {
         BLangBinaryExpr isErrorCheck = ASTBuilderUtil.createBinaryExpr(pos, errorCheck, transactionErrorCheckGroupExpr,
                 symTable.booleanType, OperatorKind.AND, null);
 
+        // Once this block's commit has succeeded, `transactional` reflects an enclosing transaction, which this
+        // block must not roll back.
+        // ($trxError$ is error) && !($trxError$ is TransactionError) && !$committed$
+        BLangBinaryExpr isUncommittedErrorCheck = ASTBuilderUtil.createBinaryExpr(pos, isErrorCheck,
+                desugar.createNotBinaryExpression(pos, committedRef), symTable.booleanType, OperatorKind.AND, null);
+
         // transactional
         BLangTransactionalExpr isTransactionalCheck = TreeBuilder.createTransactionalExpressionNode();
         isTransactionalCheck.setBType(symTable.booleanType);
         isTransactionalCheck.pos = pos;
 
-        // if(($trxError$ is error) && !($trxError$ is TransactionError) && transactional)
-        rollbackCheck.expr = ASTBuilderUtil.createBinaryExpr(pos, isErrorCheck, isTransactionalCheck,
+        // if(($trxError$ is error) && !($trxError$ is TransactionError) && !$committed$ && transactional)
+        rollbackCheck.expr = ASTBuilderUtil.createBinaryExpr(pos, isUncommittedErrorCheck, isTransactionalCheck,
                 symTable.booleanType, OperatorKind.AND, null);
         rollbackCheck.body = ASTBuilderUtil.createBlockStmt(pos);
 
@@ -431,7 +457,7 @@ public class TransactionDesugar extends BLangNodeVisitor {
         rollbackCheck.body.stmts.add(transactionExprStmt);
 
         // at this point;
-        //    if (($trxError$ is error) && !($trxError$ is TransactionError) && transactional) {
+        //    if (($trxError$ is error) && !($trxError$ is TransactionError) && !$committed$ && transactional) {
         //        check panic rollback $trxError$;
         //    }
     }
@@ -541,6 +567,7 @@ public class TransactionDesugar extends BLangNodeVisitor {
         // Successful commit operation
         // if(commitResult is string) {
         //      cleanupTransactionContext(transactionBlockID);
+        //      $committed$ = true;
         // } else {
         //      $outputVar$ = commitResult;
         // }
@@ -556,6 +583,9 @@ public class TransactionDesugar extends BLangNodeVisitor {
         commitResultValidationIf.body = ASTBuilderUtil.createBlockStmt(pos);
         BLangExpressionStmt cleanUpStmt = ASTBuilderUtil.createExpressionStmt(pos, commitResultValidationIf.body);
         cleanUpStmt.expr = createCleanupTrxStmt(pos, trxBlockId);
+        commitResultValidationIf.body.addStatement(ASTBuilderUtil.createAssignmentStmt(pos,
+                ASTBuilderUtil.createVariableRef(pos, committedVarDef.var.symbol),
+                ASTBuilderUtil.createLiteral(pos, symTable.booleanType, true)));
         commitResultValidationIf.elseStmt = ASTBuilderUtil.createAssignmentStmt(pos, outputVarRef, commitResultVarRef);
 
         // Create failure validation
@@ -563,6 +593,7 @@ public class TransactionDesugar extends BLangNodeVisitor {
         //   string|error commitResult = endTransaction(transactionID, transactionBlockID);
         //   if(commitResult is string) {
         //      cleanupTransactionContext(transactionBlockID);
+        //      $committed$ = true;
         //   } else {
         //      $outputVar$ = commitResult;
         //   }
@@ -591,6 +622,7 @@ public class TransactionDesugar extends BLangNodeVisitor {
         //   string|error commitResult = endTransaction(transactionID, transactionBlockID);
         //   if(commitResult is string) {
         //      cleanupTransactionContext(transactionBlockID);
+        //      $committed$ = true;
         //   } else {
         //      $outputVar$ = commitResult;
         //   }
