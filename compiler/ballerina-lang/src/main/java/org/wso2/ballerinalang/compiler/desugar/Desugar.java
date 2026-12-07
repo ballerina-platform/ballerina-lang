@@ -415,6 +415,7 @@ public class Desugar extends BLangNodeVisitor {
     private boolean shouldReturnErrors;
     private int transactionBlockCount;
     private BLangLiteral trxBlockId;
+    private Deque<EnclosingTrxBlock> enclosingTrxBlocks = new ArrayDeque<>();
     private final List<BLangOnFailClause> enclosingOnFailClause = new ArrayList<>();
     private final Map<BLangOnFailClause, BLangSimpleVarRef> enclosingShouldPanic = new HashMap<>();
     private final List<BLangSimpleVarRef> enclosingShouldContinue = new ArrayList<>();
@@ -1513,6 +1514,8 @@ public class Desugar extends BLangNodeVisitor {
     public void visit(BLangFunction funcNode) {
         BLangOnFailClause onFailClause = this.onFailClause;
         this.onFailClause = null;
+        Deque<EnclosingTrxBlock> prevEnclosingTrxBlocks = this.enclosingTrxBlocks;
+        this.enclosingTrxBlocks = new ArrayDeque<>();
         Map<Name, BLangStatement> prevXmlnsDecls = this.stmtsToBePropagatedToQuery;
         if (!funcNode.flagSet.contains(Flag.QUERY_LAMBDA)) {
             this.stmtsToBePropagatedToQuery = new HashMap<>();
@@ -1540,6 +1543,7 @@ public class Desugar extends BLangNodeVisitor {
         this.stmtsToBePropagatedToQuery = prevXmlnsDecls;
         result = funcNode;
         this.onFailClause = onFailClause;
+        this.enclosingTrxBlocks = prevEnclosingTrxBlocks;
     }
 
     @Override
@@ -3541,22 +3545,64 @@ public class Desugar extends BLangNodeVisitor {
 
     @Override
     public void visit(BLangContinue nextNode) {
-        result = nextNode;
+        result = cleanupCommittedTrxBlocksBefore(nextNode, true);
     }
 
     @Override
     public void visit(BLangBreak breakNode) {
-        result = breakNode;
+        result = cleanupCommittedTrxBlocksBefore(breakNode, true);
     }
 
     @Override
     public void visit(BLangReturn returnNode) {
         // If the return node do not have an expression, we add `done` statement instead of a return statement. This is
         // to distinguish between returning nil value specifically and not returning any value.
-        if (returnNode.expr != null) {
+        if (enclosingTrxBlocks.stream().allMatch(EnclosingTrxBlock::isLoopBoundary)) {
             returnNode.expr = rewriteExpr(returnNode.expr);
+            result = returnNode;
+            return;
         }
-        result = returnNode;
+        if (returnNode.expr == null) {
+            result = cleanupCommittedTrxBlocksBefore(returnNode, false);
+            return;
+        }
+
+        // The return value is evaluated while the committed transactions still hold their contexts.
+        // T $trxReturnValue$ = <expr>;
+        // <clean up the committed enclosing transactions>
+        // return $trxReturnValue$;
+        Location pos = returnNode.pos;
+        BType returnValueType = returnNode.expr.getBType();
+        BVarSymbol returnValueSymbol = new BVarSymbol(0, Names.fromString("$trxReturnValue$"),
+                env.scope.owner.pkgID, returnValueType, env.scope.owner, pos, VIRTUAL);
+        BLangSimpleVariable returnValueVariable = ASTBuilderUtil.createVariable(pos, "$trxReturnValue$",
+                returnValueType, returnNode.expr, returnValueSymbol);
+        BLangSimpleVariableDef returnValueDef = rewrite(ASTBuilderUtil.createVariableDef(pos, returnValueVariable),
+                env);
+        returnNode.expr = rewriteExpr(ASTBuilderUtil.createVariableRef(pos, returnValueSymbol));
+        BLangBlockStmt returnBlock = (BLangBlockStmt) cleanupCommittedTrxBlocksBefore(returnNode, false);
+        returnBlock.stmts.add(0, returnValueDef);
+        result = returnBlock;
+    }
+
+    private BLangStatement cleanupCommittedTrxBlocksBefore(BLangStatement exitStmt, boolean withinLoop) {
+        List<BLangStatement> cleanupStmts = new ArrayList<>();
+        for (EnclosingTrxBlock trxBlock : enclosingTrxBlocks) {
+            if (trxBlock.isLoopBoundary()) {
+                if (withinLoop) {
+                    break;
+                }
+                continue;
+            }
+            cleanupStmts.add(rewrite(transactionDesugar.createCleanupIfCommitted(exitStmt.pos,
+                    trxBlock.committedSymbol, trxBlock.trxBlockId), env));
+        }
+        if (cleanupStmts.isEmpty()) {
+            return exitStmt;
+        }
+        BLangBlockStmt blockStmt = ASTBuilderUtil.createBlockStmt(exitStmt.pos, cleanupStmts);
+        blockStmt.addStatement(exitStmt);
+        return blockStmt;
     }
 
     @Override
@@ -5709,7 +5755,9 @@ public class Desugar extends BLangNodeVisitor {
             result = rewrite(doStmt, env);
         } else {
             whileNode.expr = rewriteExpr(whileNode.expr);
+            enclosingTrxBlocks.push(EnclosingTrxBlock.LOOP_BOUNDARY);
             whileNode.body = rewrite(whileNode.body, env);
+            enclosingTrxBlocks.pop();
             result = whileNode;
         }
     }
@@ -5804,6 +5852,15 @@ public class Desugar extends BLangNodeVisitor {
         result = unLockStmt;
     }
 
+
+    private record EnclosingTrxBlock(BVarSymbol committedSymbol, BLangLiteral trxBlockId) {
+
+        static final EnclosingTrxBlock LOOP_BOUNDARY = new EnclosingTrxBlock(null, null);
+
+        boolean isLoopBoundary() {
+            return this == LOOP_BOUNDARY;
+        }
+    }
 
     private BLangOnFailClause createTrxInternalOnFail(Location pos, BLangSimpleVarRef shouldPanicRef,
                                                       BLangSimpleVarRef shouldRetryRef,
@@ -5929,8 +5986,10 @@ public class Desugar extends BLangNodeVisitor {
             boolean userDefinedOnFailAvbl = this.onFailClause != null;
             analyzeOnFailClause(trxInternalOnFail, transactionNode.transactionBody);
 
+            enclosingTrxBlocks.push(new EnclosingTrxBlock(committedVarDef.var.symbol, trxBlockId));
             BLangBlockStmt transactionStmtBlock =
                     transactionDesugar.rewrite(transactionNode, trxBlockId, env, uniqueId, committedVarDef);
+            enclosingTrxBlocks.pop();
 
             transactionStmtBlock.stmts.add(0, shouldPanicDef);
             transactionStmtBlock.scope.define(shouldPanicVarSymbol.name, shouldPanicVarSymbol);
@@ -5955,9 +6014,17 @@ public class Desugar extends BLangNodeVisitor {
             //          $shouldPanic$ = true;
             //          error $trxError$ = <error> $trapResult$;
             //      }
+            //      if ($committed$) {
+            //          $committed$ = false;
+            //          cleanupTransactionContext(1);
+            //      }
             // } on fail error $trxError$ {
             //     if (($trxError$ is error) && !($trxError$ is TransactionError) && !$committed$ && transactional) {
             //          check panic rollback $trxError$;
+            //      }
+            //      if ($committed$) {
+            //          $committed$ = false;
+            //          cleanupTransactionContext(1);
             //      }
             // }
             // if(!$shouldPanic$) {
