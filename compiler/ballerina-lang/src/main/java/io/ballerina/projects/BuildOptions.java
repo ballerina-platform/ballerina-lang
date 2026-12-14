@@ -17,6 +17,8 @@
  */
 package io.ballerina.projects;
 
+import io.ballerina.projects.environment.PackageLockingMode;
+
 import java.util.Objects;
 
 /**
@@ -34,11 +36,12 @@ public class BuildOptions {
     private final Boolean nativeImage;
     private final Boolean exportComponentModel;
     private final String graalVMBuildOptions;
+    private final Boolean skipSbom;
 
     BuildOptions(Boolean testReport, Boolean codeCoverage, Boolean dumpBuildTime, Boolean skipTests,
                  CompilationOptions compilationOptions, String targetPath,
                  Boolean nativeImage, Boolean exportComponentModel, String graalVMBuildOptions,
-                 Boolean showDependencyDiagnostics) {
+                 Boolean showDependencyDiagnostics, Boolean skipSbom) {
         this.testReport = testReport;
         this.codeCoverage = codeCoverage;
         this.dumpBuildTime = dumpBuildTime;
@@ -49,6 +52,7 @@ public class BuildOptions {
         this.exportComponentModel = exportComponentModel;
         this.graalVMBuildOptions = graalVMBuildOptions;
         this.showDependencyDiagnostics = showDependencyDiagnostics;
+        this.skipSbom = skipSbom;
     }
 
     public boolean testReport() {
@@ -72,6 +76,10 @@ public class BuildOptions {
         return this.compilationOptions.offlineBuild();
     }
 
+    /**
+     * @deprecated Use {@link #lockingMode()} instead.
+     */
+    @Deprecated(forRemoval = true, since = "2201.13.0")
     public boolean sticky() {
         return this.compilationOptions.sticky();
     }
@@ -84,7 +92,22 @@ public class BuildOptions {
         return this.compilationOptions.optimizeDependencyCompilation();
     }
 
-    public String lockingMode() {
+    /**
+     * Returns the package locking mode. If not specified, returns {@code PackageLockingMode.MEDIUM}
+     * @return the package locking mode
+     */
+    public PackageLockingMode lockingMode() {
+        if (this.compilationOptions.lockingMode() == null) {
+            return PackageLockingMode.MEDIUM;
+        }
+        return this.compilationOptions.lockingMode();
+    }
+
+    /**
+     * Returns the raw package locking mode. If not specified, returns {@code null}
+     * @return the raw package locking mode
+     */
+    public PackageLockingMode rawLockingMode() {
         return this.compilationOptions.lockingMode();
     }
 
@@ -121,6 +144,10 @@ public class BuildOptions {
         return this.compilationOptions.exportOpenAPI();
     }
 
+    public boolean exportEndpoints() {
+        return this.compilationOptions.exportEndpoints();
+    }
+
     public boolean exportComponentModel() {
         return this.compilationOptions.exportComponentModel();
     }
@@ -135,6 +162,10 @@ public class BuildOptions {
 
     public boolean showDependencyDiagnostics() {
         return toBooleanDefaultIfNull(this.showDependencyDiagnostics);
+    }
+
+    public boolean skipSbom() {
+        return toBooleanDefaultIfNull(this.skipSbom);
     }
 
     /**
@@ -190,6 +221,11 @@ public class BuildOptions {
         } else {
             buildOptionsBuilder.setShowDependencyDiagnostics(this.showDependencyDiagnostics);
         }
+        if (theirOptions.skipSbom != null) {
+            buildOptionsBuilder.setSkipSbom(theirOptions.skipSbom);
+        } else {
+            buildOptionsBuilder.setSkipSbom(this.skipSbom);
+        }
 
         CompilationOptions compilationOptions = this.compilationOptions.acceptTheirs(theirOptions.compilationOptions());
         buildOptionsBuilder.setOffline(compilationOptions.offlineBuild);
@@ -204,6 +240,7 @@ public class BuildOptions {
         buildOptionsBuilder.setSticky(compilationOptions.sticky);
         buildOptionsBuilder.setConfigSchemaGen(compilationOptions.configSchemaGen);
         buildOptionsBuilder.setExportOpenAPI(compilationOptions.exportOpenAPI);
+        buildOptionsBuilder.setExportEndpoints(compilationOptions.exportEndpoints);
         buildOptionsBuilder.setExportComponentModel(compilationOptions.exportComponentModel);
         buildOptionsBuilder.setRemoteManagement(compilationOptions.remoteManagement);
         buildOptionsBuilder.setOptimizeDependencyCompilation(compilationOptions.optimizeDependencyCompilation);
@@ -251,11 +288,13 @@ public class BuildOptions {
         TARGET_DIR("targetDir"),
         NATIVE_IMAGE("graalvm"),
         EXPORT_COMPONENT_MODEL("exportComponentModel"),
+        EXPORT_ENDPOINTS("exportEndpoints"),
         GRAAL_VM_BUILD_OPTIONS("graalvmBuildOptions"),
         SHOW_DEPENDENCY_DIAGNOSTICS("showDependencyDiagnostics"),
         OPTIMIZE_DEPENDENCY_COMPILATION("optimizeDependencyCompilation"),
         REMOTE_MANAGEMENT("remoteManagement"),
-        CLOUD("cloud");
+        CLOUD("cloud"),
+        SKIP_SBOM("skipSbom");
 
         private final String name;
 
@@ -286,6 +325,7 @@ public class BuildOptions {
         private Boolean exportComponentModel;
         private String graalVMBuildOptions;
         private Boolean showDependencyDiagnostics;
+        private Boolean skipSbom;
 
         private BuildOptionsBuilder() {
             compilationOptionsBuilder = CompilationOptions.builder();
@@ -316,6 +356,7 @@ public class BuildOptions {
             return this;
         }
 
+        @Deprecated(forRemoval = true, since = "2201.13.0")
         public BuildOptionsBuilder setSticky(Boolean value) {
             compilationOptionsBuilder.setSticky(value);
             return this;
@@ -391,6 +432,11 @@ public class BuildOptions {
             return this;
         }
 
+        public BuildOptionsBuilder setExportEndpoints(Boolean value) {
+            compilationOptionsBuilder.setExportEndpoints(value);
+            return this;
+        }
+
         public BuildOptionsBuilder setExportComponentModel(Boolean value) {
             compilationOptionsBuilder.setExportComponentModel(value);
             exportComponentModel = value;
@@ -413,6 +459,17 @@ public class BuildOptions {
         }
 
         /**
+         * Skip SBOM generation when packing a bala.
+         *
+         * @param value {@code true} to skip SBOM generation
+         * @return Build options builder
+         */
+        public BuildOptionsBuilder setSkipSbom(Boolean value) {
+            skipSbom = value;
+            return this;
+        }
+
+        /**
          * (Experimental) option to specify that the memory usage must be optimized.
          *
          * @param value true or false (default)
@@ -423,7 +480,7 @@ public class BuildOptions {
             return this;
         }
 
-        public BuildOptionsBuilder setLockingMode(String value) {
+        public BuildOptionsBuilder setLockingMode(PackageLockingMode value) {
             compilationOptionsBuilder.setLockingMode(value);
             return this;
         }
@@ -432,7 +489,7 @@ public class BuildOptions {
             CompilationOptions compilationOptions = compilationOptionsBuilder.build();
             return new BuildOptions(testReport, codeCoverage, dumpBuildTime, skipTests, compilationOptions,
                     targetPath, nativeImage, exportComponentModel, graalVMBuildOptions,
-                    showDependencyDiagnostics);
+                    showDependencyDiagnostics, skipSbom);
         }
     }
 }

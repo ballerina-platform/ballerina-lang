@@ -32,6 +32,16 @@ function testTypeGuardTypeNarrow() returns boolean {
     test15("s", true);
     test16(2);
 
+    if test29(()) != "default" || test29("short") != "short" ||
+            test29("a string longer than ten characters") != "long" {
+        return false;
+    }
+
+    if test30(()) != "default" || test30("short") != "short" ||
+            test30("a string longer than ten characters") != "long" {
+        return false;
+    }
+
     return true;
 }
 
@@ -330,4 +340,204 @@ function test16(2|"foo"|"bar"? x) {
     }
 
     ("bar"|2|"foo")? _ = x;
+}
+
+function test17() returns int|string {
+    int|error? x = 2;
+    if x is error {
+        return "";
+    }
+    else {}
+
+    if x is () {
+        return 2;
+    }
+
+    return x;
+}
+
+function test18() returns int|string {
+    int|error? x = 2;
+    if x is error {
+        panic error("unexpected");
+    }
+    else {}
+
+    if x is () {
+        return 2;
+    }
+    return x;
+}
+
+function test19() returns int|string {
+    int|error? x = 2;
+    if x is error {
+        return "";
+    }
+    // No else at all
+
+    if x is () {
+        return 2;
+    }
+    return x;
+}
+
+function test20() returns int|string {
+    int|error? x = 2;
+    if x is error {
+        return "";
+    }
+    else if x is () {
+        return 2;
+    }
+    else {} // empty else on a chained if-else
+
+    return x;
+}
+
+function test21(int|error x) returns int {
+    if x is error {
+        return 0;
+    } else {}
+
+    int y = x;
+    return y;
+}
+
+function test22(int|error x, boolean b) returns int {
+    if x is error {
+        if b {
+            return 0;
+        } else {
+            return 1;
+        }
+    }
+    return x; // OK: inner if-else has a genuinely terminating (non-trivial) else, so it always terminates
+}
+
+function test23(int|string initialX, int|boolean y) returns int {
+    int|string x = initialX;
+    if x is int {
+        return 0;
+    }
+
+    if y is boolean {
+        return 0;
+    }
+
+    x = 1;
+    return y;
+}
+
+function test24(int|string initialX) returns int {
+    int|string x = initialX;
+    if x is int {
+        return x;
+    }
+
+    {
+        x = 1;
+    }
+
+    if x is string {
+        return 0;
+    }
+    return x;
+}
+
+function test25(int|string initialX) returns int {
+    int|string x = initialX;
+    if x is int {
+        return x;
+    }
+
+    [x] = [1];
+    if x is string {
+        return 0;
+    }
+    return x;
+}
+
+function test26(int|string initialX) returns int {
+    int|string x = initialX;
+    if x is int {
+        return x;
+    }
+
+    {value: x} = {value: 1};
+    if x is string {
+        return 0;
+    }
+    return x;
+}
+
+function test27(int|string initialX) returns int {
+    int|string x = initialX;
+    if x is int {
+        return x;
+    }
+
+    error<record {| int value; |}> err = error("reason", value = 1);
+    error(_, value = x) = err;
+    if x is string {
+        return 0;
+    }
+    return x;
+}
+
+function test28(string? kind, boolean requiresApproval) returns string {
+    if kind is () {
+        return "unknown";
+    }
+
+    map<anydata> args = {};
+    if requiresApproval && (kind == "activity" || kind == "aitool" || kind.startsWith("peeragent:")) {
+    }
+
+    if kind == "sleep" {
+        anydata seconds = args["seconds"];
+        if seconds is int {
+            return seconds.toString();
+        }
+    }
+
+    if kind.startsWith("event:") {
+        return kind.substring(6);
+    }
+    return kind;
+}
+
+function test29(string? value) returns string {
+    if value is () {
+    } else if value.length() > 10 {
+        return "long";
+    }
+    return value ?: "default";
+}
+
+function test30(string? value) returns string {
+    if value is () {
+    } else if value.length() > 10 {
+        return "long";
+    } else {
+    }
+    return value ?: "default";
+}
+
+type JoinData map<anydata>;
+
+function test31(anydata|anydata[] value, boolean update) returns JoinData? {
+    anydata|anydata[] fieldValue = value;
+    if fieldValue == () {
+        return ();
+    } else if fieldValue is anydata[] {
+        return ();
+    } else if fieldValue is JoinData {
+        if update {
+            fieldValue = [1];
+            return {};
+        }
+        return fieldValue;
+    }
+    return ();
 }

@@ -18,6 +18,7 @@
 
 package org.wso2.ballerinalang.compiler.bir.codegen.utils;
 
+import io.ballerina.tools.diagnostics.Location;
 import org.ballerinalang.model.elements.PackageID;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.FieldVisitor;
@@ -54,7 +55,7 @@ import static org.objectweb.asm.Opcodes.V21;
 import static org.wso2.ballerinalang.compiler.bir.codegen.JvmConstants.JVM_STATIC_INIT_METHOD;
 import static org.wso2.ballerinalang.compiler.bir.codegen.JvmConstants.LOAD_DEBUG_VARIABLES_METHOD;
 import static org.wso2.ballerinalang.compiler.bir.codegen.JvmConstants.OBJECT;
-import static org.wso2.ballerinalang.compiler.bir.codegen.JvmConstants.VALUE_VAR_NAME;
+import static org.wso2.ballerinalang.compiler.bir.codegen.JvmConstants.VALUE_VAR_FIELD;
 import static org.wso2.ballerinalang.compiler.bir.codegen.JvmSignatures.VOID_METHOD_DESC;
 import static org.wso2.ballerinalang.compiler.bir.codegen.utils.JvmCodeGenUtil.genMethodReturn;
 import static org.wso2.ballerinalang.compiler.bir.codegen.utils.JvmCodeGenUtil.generateDiagnosticPos;
@@ -82,7 +83,7 @@ public final class LazyLoadingCodeGenUtils {
 
     public static void genLazyLoadingClass(ClassWriter cw, String lazyLoadingClass, String descriptor) {
         cw.visit(V21, ACC_PUBLIC | ACC_SUPER, lazyLoadingClass, null, OBJECT, null);
-        FieldVisitor fv = cw.visitField(ACC_PUBLIC + ACC_STATIC, VALUE_VAR_NAME, descriptor, null, null);
+        FieldVisitor fv = cw.visitField(ACC_PUBLIC + ACC_STATIC, VALUE_VAR_FIELD, descriptor, null, null);
         fv.visitEnd();
         generateConstantsClassInit(cw, lazyLoadingClass);
     }
@@ -93,6 +94,20 @@ public final class LazyLoadingCodeGenUtils {
         }
         FieldVisitor fv = cw.visitField(ACC_PRIVATE, varName, "B", null, null);
         fv.visitEnd();
+    }
+
+    public static void setSourceFileForClass(ClassWriter cw, Location pos,
+                                             AsyncDataCollector asyncDataCollector) {
+        if (pos == null) {
+            return;
+        }
+        String balFileName = pos.lineRange().fileName();
+        if (balFileName == null) {
+            return;
+        }
+        cw.visitSource(balFileName, null);
+        asyncDataCollector.setCurrentSourceFileName(balFileName);
+        asyncDataCollector.setCurrentSourceFileWithoutExt(JvmCodeGenUtil.cleanupPathSeparators(balFileName));
     }
 
     public static void loadIdentifierValue(ClassWriter cw, String varName, BIRNode.BIRPackage module,

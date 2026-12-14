@@ -25,7 +25,6 @@ import io.ballerina.projects.BuildTool;
 import io.ballerina.projects.BuildToolResolution;
 import io.ballerina.projects.Diagnostics;
 import io.ballerina.projects.PackageConfig;
-import io.ballerina.projects.PackageManifest;
 import io.ballerina.projects.Project;
 import io.ballerina.projects.ProjectException;
 import io.ballerina.projects.buildtools.CodeGeneratorTool;
@@ -71,19 +70,22 @@ import static io.ballerina.projects.util.ProjectConstants.TOOL_DIAGNOSTIC_CODE_P
  */
 public class RunBuildToolsTask implements Task {
     private final PrintStream outStream;
+    private final List<Diagnostic> diagnostics;
     private final boolean exitWhenFinish;
     private final Map<Tool.Field, ToolContext> toolContextMap = new HashMap<>();
-    private boolean skipTask = false;
+    private final boolean skipTask;
+    private final boolean isWorkspace;
 
-    public RunBuildToolsTask(PrintStream out) {
-        this.outStream = out;
-        this.exitWhenFinish = true;
+    public RunBuildToolsTask(PrintStream out, boolean skipTask, List<Diagnostic> diagnostics) {
+        this(out, skipTask, diagnostics, false);
     }
 
-    public RunBuildToolsTask(PrintStream out, boolean skipTask) {
+    public RunBuildToolsTask(PrintStream out, boolean skipTask, List<Diagnostic> diagnostics, boolean isWorkspace) {
         this.skipTask = skipTask;
         this.outStream = out;
+        this.diagnostics = diagnostics;
         this.exitWhenFinish = true;
+        this.isWorkspace = isWorkspace;
     }
 
     @Override
@@ -102,8 +104,18 @@ public class RunBuildToolsTask implements Task {
         if (toolEntries.isEmpty()) {
             return;
         }
-        this.outStream.println("\nExecuting Build Tools" + (skipTask ? " (UP-TO-DATE)" : ""));
+        if (isWorkspace) {
+            String sourceName = project.currentPackage().packageOrg().toString() + "/" +
+                    project.currentPackage().packageName().toString() + ":" +
+                    project.currentPackage().packageVersion();
+            this.outStream.println("\t" + sourceName + (skipTask ? " (UP-TO-DATE)" : ""));
+        } else {
+            this.outStream.println("\nExecuting Build Tools" + (skipTask ? " (UP-TO-DATE)" : ""));
+        }
         if (skipTask) {
+            if (isWorkspace) {
+                this.outStream.println();
+            }
             return;
         }
 
@@ -128,7 +140,7 @@ public class RunBuildToolsTask implements Task {
         Map<String, ClassLoader> classLoaderMap = createToolClassLoader(resolvedTools);
 
         // We run only the entries of resolved tools.
-        List<PackageManifest.Tool> resolvedToolEntries = toolEntries.stream()
+        List<Tool> resolvedToolEntries = toolEntries.stream()
                 .filter(toolEntry -> resolvedTools.stream()
                         .anyMatch(tool -> tool.id().value().equals(toolEntry.type().value().split("\\.")[0])))
                 .toList();
@@ -187,7 +199,8 @@ public class RunBuildToolsTask implements Task {
 
             // Execute the build tool
             try {
-                this.outStream.printf("\t%s(%s)%n", toolEntry.type().value(), toolEntry.id().value());
+                String indent = isWorkspace ? "\t    " : "\t";
+                this.outStream.printf("%s%s(%s)%n", indent, toolEntry.type().value(), toolEntry.id().value());
                 targetTool.get().execute(toolContext);
                 toolDiagnostics.addAll(toolContext.diagnostics());
                 for (Diagnostic d : toolContext.diagnostics()) {
@@ -208,6 +221,7 @@ public class RunBuildToolsTask implements Task {
         if (hasErrors) {
             throw createLauncherException("build tool execution contains errors");
         }
+        diagnostics.addAll(buildToolResolution.getDiagnosticList());
         Thread.currentThread().setContextClassLoader(ClassLoader.getSystemClassLoader());
         // Reload the project to load the generated code
         reloadProject(project);
@@ -262,7 +276,7 @@ public class RunBuildToolsTask implements Task {
         return classLoaderMap;
     }
 
-    private void printToolSkipWarning(PackageManifest.Tool toolEntry) {
+    private void printToolSkipWarning(Tool toolEntry) {
         outStream.printf("WARNING: Execution of '%s:%s' is skipped due to errors%n", toolEntry
                 .type().value(), toolEntry.id() != null ? toolEntry.id().value() : "");
     }

@@ -34,6 +34,7 @@ import io.opentelemetry.api.common.Attributes;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Supplier;
 
@@ -46,6 +47,7 @@ import static io.ballerina.runtime.observability.ObservabilityConstants.TAG_KEY_
 import static io.ballerina.runtime.observability.ObservabilityConstants.TAG_KEY_ENTRYPOINT_RESOURCE_ACCESSOR;
 import static io.ballerina.runtime.observability.ObservabilityConstants.TAG_KEY_ENTRYPOINT_SERVICE_NAME;
 import static io.ballerina.runtime.observability.ObservabilityConstants.TAG_KEY_IS_SRC_CLIENT_REMOTE;
+import static io.ballerina.runtime.observability.ObservabilityConstants.TAG_KEY_IS_SRC_CLIENT_RESOURCE;
 import static io.ballerina.runtime.observability.ObservabilityConstants.TAG_KEY_IS_SRC_MAIN_FUNCTION;
 import static io.ballerina.runtime.observability.ObservabilityConstants.TAG_KEY_IS_SRC_SERVICE_REMOTE;
 import static io.ballerina.runtime.observability.ObservabilityConstants.TAG_KEY_IS_SRC_SERVICE_RESOURCE;
@@ -66,6 +68,7 @@ import static io.ballerina.runtime.observability.ObservabilityConstants.TAG_TRUE
 public final class ObserveUtils {
 
     private static final List<BallerinaObserver> observers = new CopyOnWriteArrayList<>();
+    private static final Map<String, String> defaultTags = new ConcurrentHashMap<>();
     private static final boolean enabled;
     private static final boolean metricsEnabled;
     private static final BString metricsProvider;
@@ -142,6 +145,41 @@ public final class ObserveUtils {
 
     public static boolean isMetricsLogsEnabled() {
         return metricsLogsEnabled;
+    }
+
+    /**
+     * Add a default tag to be added to all spans and metrics.
+     *
+     * @param tagKey   key of the tag
+     * @param tagValue value of the tag
+     */
+    public static void addTag(String tagKey, String tagValue) {
+        if (!enabled) {
+            return;
+        }
+        defaultTags.put(tagKey, tagValue);
+    }
+
+    /**
+     * Remove a custom tag.
+     *
+     * @param tagKey key of the tag to be removed
+     */
+    public static void removeCustomTag(String tagKey) {
+        if (!enabled) {
+            return;
+        }
+        defaultTags.remove(tagKey);
+    }
+
+    /**
+     * Get a custom tag value.
+     *
+     * @param tagKey key of the tag
+     * @return value of the tag if it exists, else null
+     */
+    public static String getCustomTag(String tagKey) {
+        return defaultTags.get(tagKey);
     }
 
     /**
@@ -237,6 +275,12 @@ public final class ObserveUtils {
         if (observerContext.getEntrypointResourceAccessor() != null) {
             observerContext.addTag(TAG_KEY_ENTRYPOINT_RESOURCE_ACCESSOR,
                     observerContext.getEntrypointResourceAccessor());
+        }
+
+        if (!defaultTags.isEmpty()) {
+            for (Map.Entry<String, String> entry : defaultTags.entrySet()) {
+                observerContext.addTag(entry.getKey(), entry.getValue());
+            }
         }
 
         observerContext.setServer();
@@ -356,11 +400,38 @@ public final class ObserveUtils {
      * @param isMainEntryPoint True if this was a main entry point invocation
      * @param isRemote         True if this was a remote function invocation
      * @param isWorker         True if this was a worker start
+     * @deprecated             use {@link #startCallableObservation(Environment, BString, BString, long, long,
+     *                         BObject, BString, boolean, boolean, boolean, boolean)} instead, which can also
+     *                         distinguish resource method invocations on client objects
      */
+    @Deprecated
     public static void startCallableObservation(Environment env, BString module, BString srcFileName,
                                                 long startLine, long startColumn, BObject typeDef,
                                                 BString functionName, boolean isMainEntryPoint, boolean isRemote,
                                                 boolean isWorker) {
+        startCallableObservation(env, module, srcFileName, startLine, startColumn, typeDef, functionName,
+                isMainEntryPoint, isRemote, isWorker, false);
+    }
+
+    /**
+     * Start observability for the synchronous function/action invocations.
+     *
+     * @param env              Ballerina environment
+     * @param module           The module the resource belongs to
+     * @param srcFileName      The source code file name the resource in defined in
+     * @param startLine        The source code start line the resource in defined in
+     * @param startColumn      The source code start column the resource in defined in
+     * @param typeDef          The type definition the function was attached to
+     * @param functionName     name of the function being invoked
+     * @param isMainEntryPoint True if this was a main entry point invocation
+     * @param isRemote         True if this was a remote function invocation
+     * @param isWorker         True if this was a worker start
+     * @param isResource       True if this was a resource method invocation on a client object
+     */
+    public static void startCallableObservation(Environment env, BString module, BString srcFileName,
+                                                long startLine, long startColumn, BObject typeDef,
+                                                BString functionName, boolean isMainEntryPoint, boolean isRemote,
+                                                boolean isWorker, boolean isResource) {
         if (!enabled) {
             return;
         }
@@ -388,6 +459,8 @@ public final class ObserveUtils {
             newObContext.addTag(TAG_KEY_IS_SRC_CLIENT_REMOTE, TAG_TRUE_VALUE);
         } else if (isWorker) {
             newObContext.addTag(TAG_KEY_IS_SRC_WORKER, TAG_TRUE_VALUE);
+        } else if (isResource) {
+            newObContext.addTag(TAG_KEY_IS_SRC_CLIENT_RESOURCE, TAG_TRUE_VALUE);
         }   // Else normal function
 
         if (typeDef != null) {
@@ -416,6 +489,12 @@ public final class ObserveUtils {
         }
         if (newObContext.getEntrypointResourceAccessor() != null) {
             newObContext.addTag(TAG_KEY_ENTRYPOINT_RESOURCE_ACCESSOR, newObContext.getEntrypointResourceAccessor());
+        }
+
+        if (!defaultTags.isEmpty()) {
+            for (Map.Entry<String, String> entry : defaultTags.entrySet()) {
+                newObContext.addTag(entry.getKey(), entry.getValue());
+            }
         }
 
         newObContext.setStarted();
@@ -476,6 +555,53 @@ public final class ObserveUtils {
             return;
         }
         env.setStrandLocal(KEY_OBSERVER_CONTEXT, observerContext);
+    }
+
+    /**
+     * Add a link from the span of the observer context to another span, without making it the parent.
+     *
+     * @param observerContext observer context whose span the link is added to
+     * @param traceContext    trace context headers of the linked span
+     */
+    public static void addLinkToSpan(ObserverContext observerContext, Map<String, String> traceContext) {
+        addLinkToSpan(observerContext, traceContext, Attributes.empty());
+    }
+
+    /**
+     * Add a link from the span of the observer context to another span, without making it the parent.
+     *
+     * @param observerContext observer context whose span the link is added to
+     * @param traceContext    trace context headers of the linked span
+     * @param attributes      attributes of the link
+     */
+    public static void addLinkToSpan(ObserverContext observerContext, Map<String, String> traceContext,
+                                     Map<String, String> attributes) {
+        BSpan span = getActiveSpan(observerContext);
+        if (span != null) {
+            span.addLink(traceContext, attributes);
+        }
+    }
+
+    /**
+     * Add a link from the span of the observer context to another span, without making it the parent.
+     *
+     * @param observerContext observer context whose span the link is added to
+     * @param traceContext    trace context headers of the linked span
+     * @param attributes      attributes of the link
+     */
+    public static void addLinkToSpan(ObserverContext observerContext, Map<String, String> traceContext,
+                                     Attributes attributes) {
+        BSpan span = getActiveSpan(observerContext);
+        if (span != null) {
+            span.addLink(traceContext, attributes);
+        }
+    }
+
+    private static BSpan getActiveSpan(ObserverContext observerContext) {
+        if (!enabled || observerContext == null || observerContext.isFinished()) {
+            return null;
+        }
+        return observerContext.getSpan();
     }
 
     /**

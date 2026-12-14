@@ -52,6 +52,7 @@ import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.Arrays;
@@ -62,7 +63,6 @@ import java.util.zip.ZipInputStream;
 
 import static io.ballerina.cli.cmd.Constants.PUSH_COMMAND;
 import static io.ballerina.cli.utils.CentralUtils.authenticate;
-import static io.ballerina.cli.utils.CentralUtils.getBallerinaCentralCliTokenUrl;
 import static io.ballerina.cli.utils.CentralUtils.getCentralPackageURL;
 import static io.ballerina.projects.util.ProjectConstants.LOCAL_TOOLS_JSON;
 import static io.ballerina.projects.util.ProjectConstants.SETTINGS_FILE_NAME;
@@ -97,6 +97,10 @@ public class PushCommand implements BLauncherCmd {
 
     @CommandLine.Option(names = {"--skip-source-check"}, description = "skip checking if source has changed")
     private boolean skipSourceCheck;
+
+    @CommandLine.Option(names = {"--no-sigstore-bundle"},
+            description = "do not push the Sigstore bundle next to the bala")
+    private boolean noSigstoreBundle;
 
     private final Path userDir;
     private final PrintStream errStream;
@@ -491,11 +495,15 @@ public class PushCommand implements BLauncherCmd {
             Path ballerinaHomePath = RepoUtils.createAndGetHomeReposPath();
             Path settingsTomlFilePath = ballerinaHomePath.resolve(SETTINGS_FILE_NAME);
 
-            authenticate(errStream, getBallerinaCentralCliTokenUrl(), settingsTomlFilePath, client);
+            authenticate(settingsTomlFilePath, client);
 
+            Path sigstoreBundlePath = noSigstoreBundle ? null : findSiblingSigstoreBundle(balaPath, outStream);
+            if (sigstoreBundlePath != null) {
+                outStream.println("Attaching Sigstore bundle " + sigstoreBundlePath.getFileName());
+            }
             try {
-                client.pushPackage(balaPath, org, name, version, JvmTarget.JAVA_21.code(),
-                                   RepoUtils.getBallerinaVersion());
+                client.pushPackage(balaPath, org, name, version, balaProject.platform(),
+                                   RepoUtils.getBallerinaVersion(), sigstoreBundlePath);
             } catch (CentralClientException e) {
                 String errorMessage = e.getMessage();
                 if (null != errorMessage && !errorMessage.trim().isEmpty()) {
@@ -527,9 +535,10 @@ public class PushCommand implements BLauncherCmd {
             String name = balaProject.currentPackage().manifest().name().toString();
             String version = balaProject.currentPackage().manifest().version().toString();
 
+            Path sbomPath = findSiblingSbomFile(balaPath, name, version);
             try {
                 Path customRepoPath = Files.createTempDirectory("ballerina-" + System.nanoTime());
-                client.pushPackage(balaPath, org, name, version, customRepoPath);
+                client.pushPackage(balaPath, org, name, version, customRepoPath, sbomPath);
             } catch (MavenResolverClientException | IOException e) {
                 throw new ProjectException(e.getMessage());
             }
@@ -578,12 +587,53 @@ public class PushCommand implements BLauncherCmd {
         File[] balaFiles = new File(balaOutputDir.toString()).listFiles();
         if (balaFiles != null && balaFiles.length > 0) {
             for (File balaFile : balaFiles) {
-                if (balaFile != null && balaFile.getName().startsWith(orgName + "-" + pkgName)) {
+                // The name check alone is not enough to disambiguate, so the extension must also be checked
+                // to avoid picking up the standalone SBOM file (`<packageName>-<version>.cdx.json`) written
+                // next to the bala (see BalaWriter#writeBomToTargetDir).
+                if (balaFile != null && balaFile.getName().startsWith(orgName + "-" + pkgName)
+                        && balaFile.getName().endsWith(ProjectConstants.BLANG_COMPILED_PKG_BINARY_EXT)) {
                     balaFilePath = balaFile.toPath();
                     break;
                 }
             }
         }
         return balaFilePath;
+    }
+
+    /**
+     * Find the standalone SBOM file {@code bal pack} writes next to the bala, named after the package and
+     * version being pushed (see {@code BalaWriter#writeBomToTargetDir}).
+     *
+     * @param balaPath path to the bala file being pushed
+     * @param name     name of the package being pushed
+     * @param version  version of the package being pushed
+     * @return path to the sibling SBOM file, or {@code null} if none exists next to it
+     */
+    private static Path findSiblingSbomFile(Path balaPath, String name, String version) {
+        Path sbomPath = balaPath.resolveSibling(name + "-" + version + ".cdx.json");
+        return Files.exists(sbomPath) ? sbomPath : null;
+    }
+
+    /**
+     * Find the Sigstore bundle that signs the bala, named {@code <bala file name>.sigstore.json}.
+     *
+     * @param balaPath  path to the bala file being pushed
+     * @param outStream stream to warn on when the bundle path exists but is not a regular file
+     * @return path to the sibling Sigstore bundle, or {@code null} if none exists next to it
+     */
+    static Path findSiblingSigstoreBundle(Path balaPath, PrintStream outStream) {
+        Path balaFileName = balaPath.getFileName();
+        if (balaFileName == null) {
+            return null;
+        }
+        Path bundlePath = balaPath.resolveSibling(balaFileName + CentralClientConstants.SIGSTORE_BUNDLE_EXT);
+        if (Files.isRegularFile(bundlePath, LinkOption.NOFOLLOW_LINKS)) {
+            return bundlePath;
+        }
+        if (Files.exists(bundlePath, LinkOption.NOFOLLOW_LINKS)) {
+            outStream.println("WARNING: Sigstore bundle " + bundlePath.getFileName() +
+                    " is not a regular file, pushing the bala unsigned");
+        }
+        return null;
     }
 }

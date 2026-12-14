@@ -57,6 +57,7 @@ public class ResolutionEngine {
     private final PackageResolver packageResolver;
     private final ModuleResolver moduleResolver;
     private final ResolutionOptions resolutionOptions;
+    private final PackageLockingMode userSpecifiedDepsLockingMode;
     private final PackageDependencyGraphBuilder graphBuilder;
     private final List<Diagnostic> diagnostics;
     private String dependencyGraphDump;
@@ -72,9 +73,23 @@ public class ResolutionEngine {
         this.blendedManifest = blendedManifest;
         this.packageResolver = packageResolver;
         this.moduleResolver = moduleResolver;
-        this.resolutionOptions = resolutionOptions;
+        this.userSpecifiedDepsLockingMode = resolutionOptions.packageLockingMode();
+        if (PackageLockingMode.HARD.equals(resolutionOptions.packageLockingMode())
+                && blendedManifest.lockedDependencies().isEmpty()) {
+            // For a fresh package (nothing locked in Dependencies.toml), HARD locking only pins
+            // the versions specified in the Ballerina.toml; all other dependencies get the
+            // latest compatible versions. See ballerina-spec#1247.
+            this.resolutionOptions = ResolutionOptions.builder()
+                    .setOffline(resolutionOptions.offline())
+                    .setDumpGraph(resolutionOptions.dumpGraph())
+                    .setDumpRawGraphs(resolutionOptions.dumpRawGraphs())
+                    .setPackageLockingMode(PackageLockingMode.SOFT)
+                    .build();
+        } else {
+            this.resolutionOptions = resolutionOptions;
+        }
 
-        this.graphBuilder = new PackageDependencyGraphBuilder(rootPkgDesc, resolutionOptions);
+        this.graphBuilder = new PackageDependencyGraphBuilder(rootPkgDesc, this.resolutionOptions);
         this.diagnostics = new ArrayList<>();
         this.dependencyGraphDump = "";
     }
@@ -135,7 +150,7 @@ public class ResolutionEngine {
                     depVersion = directPkgDependency.pkgDesc().version();
                     repository = blendedDepOptional
                             .map(BlendedManifest.Dependency::repository)
-                            .orElse(null);
+                            .orElse(directPkgDependency.pkgDesc().repository().orElse(null));
                 } else if (blendedDepOptional.isPresent()) {
                     BlendedManifest.Dependency blendedDep = blendedDepOptional.get();
                     repository = blendedDep.repository();
@@ -193,10 +208,20 @@ public class ResolutionEngine {
             DependencyResolutionType resolutionType = resolutionReq.resolutionType();
             PackageDependencyScope scope = resolutionReq.scope();
 
+            // Capture the existing version before adding the resolved node
+            Optional<PackageVersion> existingVersion = graphBuilder.getNodeVersion(
+                    resolvedPkgDesc.org(), resolvedPkgDesc.name());
+
             // Merge the dependency graph only if the node is accepted by the graphBuilder
             NodeStatus nodeStatus = graphBuilder.addResolvedDependency(rootPkgDesc,
                     resolvedPkgDesc, scope, resolutionType);
             if (nodeStatus == NodeStatus.ACCEPTED) {
+                // When a direct dependency is upgraded (e.g., pkgx 1.0.0 → 1.1.0), its old
+                // transitive deps become dangling. Clean them up before merging the new version's
+                // deps to prevent false incompatible version conflicts.
+                if (existingVersion.isPresent() && !existingVersion.get().equals(resolvedPkgDesc.version())) {
+                    graphBuilder.removeDanglingNodes();
+                }
                 mergeGraph(resolvedPkgDesc,
                         resolutionResp.dependencyGraph().orElseThrow(
                                 () -> new IllegalStateException("Graph cannot be null in the resolved dependency: " +
@@ -215,8 +240,7 @@ public class ResolutionEngine {
 
     private Collection<PackageMetadataResponse> resolveDirectDependencies(Collection<DependencyNode> directDeps) {
         // Set the default locking mode based on the sticky build option.
-        PackageLockingMode defaultLockingMode = resolutionOptions.sticky() ?
-                PackageLockingMode.HARD : resolutionOptions.packageLockingMode();
+        PackageLockingMode defaultLockingMode = resolutionOptions.packageLockingMode();
         List<ResolutionRequest> resolutionRequests = new ArrayList<>();
 
         for (DependencyNode directDependency : directDeps) {
@@ -234,12 +258,17 @@ public class ResolutionEngine {
                     lockingMode = PackageLockingMode.SOFT;
                 }
             } else {
-                // If the user has specified the dependency from the local repo/custom repo,
-                // we must resolve the exact version provided for the dependency
                 dependency = blendedManifest.userSpecifiedDependency(pkgDesc.org(), pkgDesc.name());
-                if (dependency.isPresent() && (dependency.get().isFromLocalRepository() ||
-                        dependency.get().isFromCustomRepository())) {
-                    lockingMode = PackageLockingMode.HARD;
+                if (dependency.isPresent()) {
+                    if (dependency.get().isFromLocalRepository() || dependency.get().isFromCustomRepository()) {
+                        // If the user has specified the dependency from the local repo/custom repo,
+                        // we must resolve the exact version provided for the dependency
+                        lockingMode = PackageLockingMode.HARD;
+                    } else {
+                        // The versions specified in the Ballerina.toml are resolved using the
+                        // user-requested locking mode (exact versions under HARD locking)
+                        lockingMode = userSpecifiedDepsLockingMode;
+                    }
                 }
             }
             resolutionRequests.add(ResolutionRequest.from(pkgDesc, directDependency.scope(),
@@ -313,7 +342,22 @@ public class ResolutionEngine {
             ResolutionRequest resolutionRequest = getRequestForUnresolvedNode(unresolvedNode,
                     blendedDepOptional.orElse(null));
             if (resolutionRequest == null) {
-                // There is a version incompatibility.
+                // Check if the incompatibility is against a stale auto-locked version.
+                // When a parent package is upgraded, its old transitive deps are removed as dangling,
+                // and new transitive deps may have incompatible versions with the old lock.
+                // Since the lock (from Dependencies.toml) is auto-generated and the locked version's
+                // dependency path no longer exists, resolve without the lock constraint.
+                if (blendedDepOptional.isPresent() &&
+                        !blendedDepOptional.get().isError() &&
+                        blendedDepOptional.get().origin()
+                                != BlendedManifest.DependencyOrigin.USER_SPECIFIED) {
+                    resolutionRequest = ResolutionRequest.from(unresolvedNode.pkgDesc(),
+                            unresolvedNode.scope(), unresolvedNode.resolutionType(),
+                            resolutionOptions.packageLockingMode(), unresolvedNode.skipWorkspace());
+                }
+            }
+            if (resolutionRequest == null) {
+                // There is a genuine version incompatibility (user-specified).
                 // We mark it as an error node and skip to the next node.
                 errorNodes.add(new DependencyNode(
                         unresolvedNode.pkgDesc,
@@ -372,8 +416,16 @@ public class ResolutionEngine {
                 unresolvedNode.pkgDesc().version());
         if (versionCompResult == VersionCompatibilityResult.GREATER_THAN ||
                 versionCompResult == VersionCompatibilityResult.EQUAL) {
-            PackageLockingMode lockingMode = resolutionOptions.sticky() || blendedDep.isFromLocalRepository() ?
-                    PackageLockingMode.HARD : resolutionOptions.packageLockingMode();
+            PackageLockingMode lockingMode;
+            if (blendedDep.isFromLocalRepository()) {
+                lockingMode = PackageLockingMode.HARD;
+            } else if (blendedDep.origin() == BlendedManifest.DependencyOrigin.USER_SPECIFIED) {
+                // The versions specified in the Ballerina.toml are resolved using the
+                // user-requested locking mode (exact versions under HARD locking)
+                lockingMode = userSpecifiedDepsLockingMode;
+            } else {
+                lockingMode = resolutionOptions.packageLockingMode();
+            }
             PackageDescriptor blendedDepPkgDesc = PackageDescriptor.from(blendedDep.org(), blendedDep.name(),
                     blendedDep.version(), blendedDep.repository());
             return ResolutionRequest.from(blendedDepPkgDesc, unresolvedNode.scope(),
@@ -403,7 +455,7 @@ public class ResolutionEngine {
     }
 
     private Collection<DependencyNode> getUnresolvedNode() {
-        if (resolutionOptions.sticky()) {
+        if (resolutionOptions.packageLockingMode().equals(PackageLockingMode.HARD)) {
             return graphBuilder.getUnresolvedNodes();
         } else {
             // Since sticky = false, we have to update all dependency nodes.
@@ -460,9 +512,43 @@ public class ResolutionEngine {
         PackageDependencyScope scope = resolutionReq.scope();
         DependencyResolutionType resolvedType = resolutionReq.resolutionType();
 
+        // Skip stale batch results: if a parent package was upgraded during this batch,
+        // its old transitive deps may have been removed or replaced with new versions.
+        PackageDescriptor requestedPkg = resolutionReq.packageDescriptor();
+        if (requestedPkg.version() != null) {
+            Optional<PackageVersion> currentVersion = graphBuilder.getNodeVersion(
+                    requestedPkg.org(), requestedPkg.name());
+            if (currentVersion.isEmpty()) {
+                // Node was completely removed from the graph (parent upgraded and this
+                // transitive dep became dangling). Skip the stale batch result.
+                return;
+            }
+            VersionCompatibilityResult compat =
+                    requestedPkg.version().compareTo(currentVersion.get());
+            if (compat == VersionCompatibilityResult.INCOMPATIBLE) {
+                // Graph now has an incompatible version (parent upgraded and replaced
+                // this transitive dep with a new version). Skip the stale batch result.
+                return;
+            }
+        }
+
+        // Capture the current version before adding the resolved node, so we can detect upgrades.
+        Optional<PackageVersion> existingVersion = graphBuilder.getNodeVersion(
+                pkgDesc.org(), pkgDesc.name());
+
         // Merge the dependency graph only if the node is accepted by the graphBuilder
         NodeStatus nodeStatus = graphBuilder.addResolvedNode(pkgDesc, scope, resolvedType);
         if (nodeStatus == NodeStatus.ACCEPTED) {
+            // Remove dangling nodes only when an actual version change occurred.
+            // When a package is upgraded (e.g., ftp 2.16.0 → 2.17.0), its old edges are cleared,
+            // making old transitive deps dangling. Cleaning them up prevents false incompatible
+            // version conflicts between the stale transitive deps and the new transitive deps.
+            // We must NOT do this for same-version re-accepts, because completeDependencyGraph
+            // accumulates responses across iterations, and re-processing would create an
+            // infinite cycle of removing and re-adding nodes.
+            if (existingVersion.isPresent() && !existingVersion.get().equals(pkgDesc.version())) {
+                graphBuilder.removeDanglingNodes();
+            }
             mergeGraph(pkgDesc, resolutionResp.dependencyGraph().orElseThrow(
                     () -> new IllegalStateException("Graph cannot be null in the resolved dependency: " +
                             pkgDesc.toString())),

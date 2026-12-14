@@ -15,10 +15,14 @@
  *
  */
 
+import org.gradle.api.attributes.java.TargetJvmEnvironment
+
 plugins {
     id 'base'
     id 'repositories'
 }
+
+def buildDir = layout.buildDirectory.get().asFile
 
 configurations.all {
     resolutionStrategy.preferProjectModules()
@@ -49,7 +53,13 @@ configurations {
     jacocoAgentLib {
         transitive false
     }
-    docerina
+    docerina {
+        attributes {
+            attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, Usage.JAVA_RUNTIME))
+            attribute(TargetJvmEnvironment.TARGET_JVM_ENVIRONMENT_ATTRIBUTE,
+                      objects.named(TargetJvmEnvironment, TargetJvmEnvironment.STANDARD_JVM))
+        }
+    }
     bin
     bir
     birJar
@@ -233,7 +243,7 @@ dependencies {
 
 tasks.register('configured') {
     configurations.distBal.allDependencies.withType(ProjectDependency) {
-        def path = it.getDependencyProject().path
+//        def path = it.getDependencyProject().path
 //        dependencies.add("bir", dependencies.project(path: path, configuration: 'bir'))
 //        dependencies.add("birJar", dependencies.project(path: path, configuration: 'birJar'))
     }
@@ -251,7 +261,7 @@ def copyBalaSpec = {
     path -> copySpec {
         from configurations.distBal
         into(path + 'lib')
-        fileMode 0644
+        filePermissions { unix(0644) }
     }
 }
 
@@ -427,6 +437,7 @@ tasks.register('createApiDocsZip', Zip) {
 }
 
 tasks.register('createZip', Zip) {
+    useFileSystemPermissions()
     def basePath = '/' + project.name + '-' + project.version + '/'
     with copyJarSpec(basePath)
     with copyBirSpec(basePath)

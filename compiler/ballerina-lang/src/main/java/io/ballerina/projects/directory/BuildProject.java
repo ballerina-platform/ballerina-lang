@@ -23,6 +23,7 @@ import com.google.gson.JsonSyntaxException;
 import io.ballerina.projects.BuildOptions;
 import io.ballerina.projects.BuildTool;
 import io.ballerina.projects.BuildToolResolution;
+import io.ballerina.projects.CompilationOptions;
 import io.ballerina.projects.DependencyGraph;
 import io.ballerina.projects.DocumentId;
 import io.ballerina.projects.Module;
@@ -38,6 +39,9 @@ import io.ballerina.projects.ProjectException;
 import io.ballerina.projects.ProjectKind;
 import io.ballerina.projects.ProjectLoadResult;
 import io.ballerina.projects.ResolvedPackageDependency;
+import io.ballerina.projects.environment.Environment;
+import io.ballerina.projects.environment.EnvironmentBuilder;
+import io.ballerina.projects.environment.PackageLockingMode;
 import io.ballerina.projects.internal.BalaFiles;
 import io.ballerina.projects.internal.PackageConfigCreator;
 import io.ballerina.projects.internal.ProjectFiles;
@@ -62,6 +66,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
+import static io.ballerina.projects.util.ProjectConstants.BALLERINA_TOML;
 import static io.ballerina.projects.util.ProjectConstants.BUILD_FILE;
 import static io.ballerina.projects.util.ProjectConstants.DEPENDENCIES_TOML;
 import static io.ballerina.projects.util.ProjectUtils.getDependenciesTomlContent;
@@ -223,16 +228,42 @@ public class BuildProject extends Project implements Comparable<Project> {
     @Override
     public void clearCaches() {
         resetPackage(this);
-        this.projectEnvironment = ProjectEnvironmentBuilder.getDefaultBuilder().build(this);
+        if (this.workspaceProject == null) {
+            // We assume that the project environment is already set via the #setEnvironment method
+            this.projectEnvironment = ProjectEnvironmentBuilder.getDefaultBuilder().build(this);
+        }
+    }
+
+    /**
+     * Sets the project environment for this build project.
+     * <p>
+     * This method is typically called for workspace projects since the environment
+     * needs to be shared with all projects that belongs to a workspace.
+     *
+     * @param environment the environment configuration to set for this project
+     */
+    void setEnvironment(Environment environment) {
+        this.projectEnvironment = ProjectEnvironmentBuilder.getBuilder(environment).build(this);
     }
 
     @Override
     public Project duplicate() {
+        return duplicate(EnvironmentBuilder.getBuilder().setWorkspace(workspaceProject).build());
+    }
+
+    /**
+     * Duplicates this project into the given environment.
+     * <p>
+     * Used by {@link WorkspaceProject#duplicate()} to copy all members into one shared environment.
+     *
+     * @param environment the environment of the duplicated project
+     * @return the duplicated project
+     */
+    BuildProject duplicate(Environment environment) {
         BuildOptions duplicateBuildOptions = BuildOptions.builder().build().acceptTheirs(buildOptions());
-        BuildProject buildProject = new BuildProject(
-                ProjectEnvironmentBuilder.getDefaultBuilder(), this.sourceRoot, duplicateBuildOptions,
-                this.workspaceProject);
-        return resetPackage(buildProject);
+        BuildProject buildProject = new BuildProject(ProjectEnvironmentBuilder.getBuilder(environment),
+                this.sourceRoot, duplicateBuildOptions, this.workspaceProject);
+        return (BuildProject) resetPackage(buildProject);
     }
 
     @Override
@@ -295,7 +326,9 @@ public class BuildProject extends Project implements Comparable<Project> {
     @Override
     public void save() {
         Path buildFilePath = this.targetDir().resolve(BUILD_FILE);
-        boolean shouldUpdate = this.currentPackage().getResolution().autoUpdate();
+        PackageLockingMode packageLockingMode = this.currentPackage().getResolution().resolutionOptions()
+                .packageLockingMode();
+        boolean shouldUpdate = !packageLockingMode.equals(PackageLockingMode.HARD);
 
         // if build file does not exists
         if (!buildFilePath.toFile().exists()) {
@@ -322,9 +355,14 @@ public class BuildProject extends Project implements Comparable<Project> {
                 lastModifiedTime.put(this.currentPackage().packageName().value(),
                         FileUtils.lastModifiedTimeOfBalProject(projectPath));
                 buildJson.setLastModifiedTime(lastModifiedTime);
+                buildJson.setLastBalTomlUpdateTime(projectPath.resolve(BALLERINA_TOML).toFile().lastModified());
+
+                List<String> imports = this.currentPackage().getResolution().imports();
+                buildJson.setImports(imports);
 
                 writeBuildFile(buildFilePath, buildJson);
             } else {
+
                 writeBuildFile(buildFilePath);
             }
         }
@@ -458,7 +496,8 @@ public class BuildProject extends Project implements Comparable<Project> {
 
     private List<ToolDependency> getToolDependencies() {
         List<ToolDependency> toolDependencies = new ArrayList<>();
-        BuildToolResolution buildToolResolution = this.currentPackage().getBuildToolResolution();
+        CompilationOptions resolutionOptions = CompilationOptions.builder().setOffline(true).build();
+        BuildToolResolution buildToolResolution = this.currentPackage().getBuildToolResolution(resolutionOptions);
         if (buildToolResolution != null) {
             List<BuildTool> tools = buildToolResolution.getResolvedTools();
             for (BuildTool tool : tools) {
@@ -529,8 +568,10 @@ public class BuildProject extends Project implements Comparable<Project> {
         lastModifiedTime.put(this.currentPackage().packageName().value(),
                 FileUtils.lastModifiedTimeOfBalProject(projectPath));
 
+        List<String> imports = this.currentPackage().getResolution().imports();
+        long balTomlLastModified = projectPath.resolve(BALLERINA_TOML).toFile().lastModified();
         BuildJson buildJson = new BuildJson(System.currentTimeMillis(), System.currentTimeMillis(),
-                RepoUtils.getBallerinaShortVersion(), lastModifiedTime);
+                RepoUtils.getBallerinaShortVersion(), lastModifiedTime, imports, balTomlLastModified);
         writeBuildFile(buildFilePath, buildJson);
     }
 

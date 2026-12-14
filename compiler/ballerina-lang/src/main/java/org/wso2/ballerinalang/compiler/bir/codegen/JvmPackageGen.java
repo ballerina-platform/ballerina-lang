@@ -68,7 +68,6 @@ import org.wso2.ballerinalang.compiler.semantics.model.symbols.Symbols;
 import org.wso2.ballerinalang.compiler.semantics.model.types.BInvokableType;
 import org.wso2.ballerinalang.compiler.semantics.model.types.BType;
 import org.wso2.ballerinalang.compiler.util.Name;
-import org.wso2.ballerinalang.compiler.util.Names;
 import org.wso2.ballerinalang.compiler.util.TypeTags;
 import org.wso2.ballerinalang.compiler.util.Unifier;
 import org.wso2.ballerinalang.util.Flags;
@@ -129,6 +128,7 @@ import static org.wso2.ballerinalang.compiler.bir.codegen.desugar.BirDesugar.rew
 import static org.wso2.ballerinalang.compiler.bir.codegen.interop.ExternalMethodGen.createExternalFunctionWrapper;
 import static org.wso2.ballerinalang.compiler.bir.codegen.interop.ExternalMethodGen.injectDefaultParamInits;
 import static org.wso2.ballerinalang.compiler.bir.codegen.utils.JvmCodeGenUtil.NAME_HASH_COMPARATOR;
+import static org.wso2.ballerinalang.compiler.bir.codegen.utils.JvmCodeGenUtil.canSkipFromCallByFunctionName;
 import static org.wso2.ballerinalang.compiler.bir.codegen.utils.JvmCodeGenUtil.isExternFunc;
 import static org.wso2.ballerinalang.compiler.bir.codegen.utils.JvmCodeGenUtil.toNameString;
 import static org.wso2.ballerinalang.compiler.bir.codegen.utils.JvmModuleUtils.getModuleLevelClassName;
@@ -173,13 +173,6 @@ public class JvmPackageGen {
         this.typeEnv = symbolTable.typeEnv();
         this.currentModule = currentModule;
 
-    }
-
-    private static String getBvmAlias(String orgName, String moduleName) {
-        if (Names.ANON_ORG.value.equals(orgName)) {
-            return moduleName;
-        }
-        return orgName + "/" + moduleName;
     }
 
     private static void addBuiltinImports(BIRPackage birPackage, Set<PackageID> dependentModuleArray) {
@@ -606,7 +599,7 @@ public class JvmPackageGen {
         } else {
             PackageID id = objectNewIns.externalPackageId;
             assert id != null;
-            BPackageSymbol symbol = packageCache.getSymbol(id.orgName + "/" + id.name);
+            BPackageSymbol symbol = packageCache.getSymbol(id);
             if (symbol != null) {
                 Name lookupKey = new Name(Utils.decodeIdentifier(objectNewIns.objectName));
                 BSymbol typeSymbol = symbol.scope.lookup(lookupKey).symbol;
@@ -629,8 +622,7 @@ public class JvmPackageGen {
     CompiledJarFile generate() {
         boolean serviceEPAvailable = currentModule.isListenerAvailable;
         for (BIRNode.BIRImportModule importModule : currentModule.importModules) {
-            BPackageSymbol pkgSymbol = packageCache.getSymbol(
-                    getBvmAlias(importModule.packageID.orgName.value, importModule.packageID.name.value));
+            BPackageSymbol pkgSymbol = packageCache.getSymbol(importModule.packageID);
             if (pkgSymbol.bir != null) {
                 String moduleInitClass = getModuleLevelClassName(pkgSymbol.bir.packageID, MODULE_INIT_CLASS_NAME);
                 generateClassNameLinking(pkgSymbol.bir, moduleInitClass, false);
@@ -655,8 +647,7 @@ public class JvmPackageGen {
         Set<PackageID> immediateImports = new LinkedHashSet<>();
         addBuiltinImports(currentModule, immediateImports);
         for (BIRNode.BIRImportModule immediateImport : currentModule.importModules) {
-            BPackageSymbol pkgSymbol = packageCache.getSymbol(
-                    getBvmAlias(immediateImport.packageID.orgName.value, immediateImport.packageID.name.value));
+            BPackageSymbol pkgSymbol = packageCache.getSymbol(immediateImport.packageID);
             immediateImports.add(pkgSymbol.pkgID);
         }
 
@@ -665,8 +656,7 @@ public class JvmPackageGen {
                 immediateImports, mainFunc, testExecuteFunc);
         TypeHashVisitor typeHashVisitor = new TypeHashVisitor();
         AsyncDataCollector asyncDataCollector = new AsyncDataCollector(currentModule);
-        JvmConstantsGen jvmConstantsGen = new JvmConstantsGen(currentModule, types, typeHashVisitor,
-                jarEntries);
+        JvmConstantsGen jvmConstantsGen = new JvmConstantsGen(currentModule, types, typeHashVisitor, jarEntries);
         JvmTypeGen jvmTypeGen = new JvmTypeGen(jvmConstantsGen, currentModule.packageID, typeHashVisitor, symbolTable);
         JvmMethodsSplitter jvmMethodsSplitter = new JvmMethodsSplitter(this, jvmConstantsGen, currentModule,
                 typeHashVisitor,  jvmTypeGen);
@@ -704,11 +694,14 @@ public class JvmPackageGen {
                 asyncDataCollector, jarEntries);
         jvmBallerinaConstantsGen.generateConstantsClasses(this, jvmTypeGen, jvmCastGen, asyncDataCollector, jarEntries);
 
+        List<BIRNode.BIRFunction> sortedFunctions = filterUserDefinedFunctions(currentModule.functions);
+        sortedFunctions.sort(NAME_HASH_COMPARATOR);
         List<BIRTypeDefinition> recordTypeDefList = filterRecordTypes();
         recordTypeDefList.sort(NAME_HASH_COMPARATOR);
-        jvmMethodsSplitter.generateMethods(jarEntries, jvmCastGen, recordTypeDefList, asyncDataCollector,
-                lazyLoadingDataCollector);
-        jvmConstantsGen.generateConstants(jarEntries, this, jvmCastGen, asyncDataCollector, lazyLoadingDataCollector);
+        jvmMethodsSplitter.generateMethods(jarEntries, jvmCastGen, recordTypeDefList, sortedFunctions,
+                asyncDataCollector, lazyLoadingDataCollector);
+        jvmConstantsGen.generateConstants(this, jvmCastGen, sortedFunctions, asyncDataCollector,
+                lazyLoadingDataCollector, jarEntries);
         lambdaGen.generateLambdaClasses(asyncDataCollector, jarEntries);
 
         // clear class name mappings
@@ -724,6 +717,18 @@ public class JvmPackageGen {
             }
         }
         return recordTypes;
+    }
+
+    private List<BIRNode.BIRFunction> filterUserDefinedFunctions(List<BIRNode.BIRFunction> functions) {
+        List<BIRNode.BIRFunction> filteredFunctions = new ArrayList<>();
+        for (BIRNode.BIRFunction func : functions) {
+            String funcName = func.name.value;
+            if (canSkipFromCallByFunctionName(funcName)) {
+                continue;
+            }
+            filteredFunctions.add(func);
+        }
+        return filteredFunctions;
     }
 
     private void removeSourceAnnotationTypeDefs(List<BIRTypeDefinition> typeDefs) {

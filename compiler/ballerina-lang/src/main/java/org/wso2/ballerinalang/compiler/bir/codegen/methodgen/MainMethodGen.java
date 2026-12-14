@@ -93,7 +93,7 @@ import static org.wso2.ballerinalang.compiler.bir.codegen.JvmConstants.START_NON
 import static org.wso2.ballerinalang.compiler.bir.codegen.JvmConstants.TEST_ARGUMENTS;
 import static org.wso2.ballerinalang.compiler.bir.codegen.JvmConstants.TEST_CONFIG_ARGS;
 import static org.wso2.ballerinalang.compiler.bir.codegen.JvmConstants.TEST_EXECUTION_STATE;
-import static org.wso2.ballerinalang.compiler.bir.codegen.JvmConstants.VALUE_VAR_NAME;
+import static org.wso2.ballerinalang.compiler.bir.codegen.JvmConstants.VALUE_VAR_FIELD;
 import static org.wso2.ballerinalang.compiler.bir.codegen.JvmConstants.WAIT_ON_LISTENERS_METHOD_NAME;
 import static org.wso2.ballerinalang.compiler.bir.codegen.JvmSignatures.ADD_BALLERINA_INFO;
 import static org.wso2.ballerinalang.compiler.bir.codegen.JvmSignatures.ADD_SHUTDOWN_HOOK;
@@ -170,7 +170,7 @@ public class MainMethodGen {
 
         // check for java compatibility
         generateJavaCompatibilityCheck(mv);
-        generateBallerinaRuntimeInformation(mv);
+        generateBallerinaRuntimeInformation(mv, pkg.packageID);
         genRuntimeAndGetScheduler(mv, initClass, runtimeVarIndex, schedulerVarIndex);
         invokeConfigInit(mv, pkg.packageID, runtimeVarIndex);
         // TRAP signal handler
@@ -204,11 +204,13 @@ public class MainMethodGen {
         mv.visitEnd();
     }
 
-    private void generateBallerinaRuntimeInformation(MethodVisitor mv) {
+    private void generateBallerinaRuntimeInformation(MethodVisitor mv, PackageID packageID) {
         String property = System.getProperty(BALLERINA_HOME);
         mv.visitLdcInsn(property == null ? "" : property);
         property = System.getProperty(BALLERINA_VERSION);
         mv.visitLdcInsn(property == null ? "" : property);
+        String moduleInitClass = getModuleLevelClassName(packageID, MODULE_INIT_CLASS_NAME);
+        mv.visitFieldInsn(GETSTATIC, moduleInitClass, CURRENT_MODULE_VAR_NAME, GET_MODULE);
         if (isRemoteMgtEnabled) {
             mv.visitInsn(ICONST_1);
         } else {
@@ -473,7 +475,7 @@ public class MainMethodGen {
             mv.visitJumpInsn(IFEQ, ifLabel);
             mv.visitInsn(LCONST_1);
             String testExecutionStateGlobalClass = getVarStoreClass(this.globalVarsPkgName, TEST_EXECUTION_STATE);
-            mv.visitFieldInsn(PUTSTATIC, testExecutionStateGlobalClass, VALUE_VAR_NAME, "J");
+            mv.visitFieldInsn(PUTSTATIC, testExecutionStateGlobalClass, VALUE_VAR_FIELD, "J");
             mv.visitLabel(ifLabel);
         } else {
             mv.visitMethodInsn(INVOKESTATIC, RUNTIME_UTILS, HANDLE_FUTURE_AND_EXIT_METHOD, HANDLE_FUTURE, false);

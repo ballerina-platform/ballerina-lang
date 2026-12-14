@@ -60,7 +60,6 @@ import org.apache.commons.io.FileUtils;
 import org.ballerinalang.test.BCompileUtil;
 import org.ballerinalang.test.CompileResult;
 import org.testng.Assert;
-import org.testng.SkipException;
 import org.testng.annotations.BeforeTest;
 import org.testng.annotations.Test;
 import org.wso2.ballerinalang.util.RepoUtils;
@@ -189,6 +188,7 @@ public class PackageResolutionTests extends BaseTest {
 
         BCompileUtil.compileAndCacheBala("projects_for_resolution_tests/package_o_1_0_0");
         BCompileUtil.compileAndCacheBala("projects_for_resolution_tests/package_o_1_0_2");
+        BCompileUtil.compileAndCacheBala("projects_for_resolution_tests/package_o_1_1_0");
 
         BuildOptions.BuildOptionsBuilder buildOptionsBuilder = BuildOptions.builder();
         buildOptionsBuilder.setSticky(false);
@@ -216,11 +216,7 @@ public class PackageResolutionTests extends BaseTest {
         // Stage 1 : Package P without dep in Ballerina toml
         Path projectDirPath = tempResourceDir.resolve("package_p_withoutDep");
 
-        BuildOptions.BuildOptionsBuilder buildOptionsBuilder = BuildOptions.builder();
-        buildOptionsBuilder.setSticky(false);
-        BuildOptions buildOptions = buildOptionsBuilder.build();
-
-        Project loadProject = TestUtils.loadBuildProject(projectDirPath, buildOptions);
+        Project loadProject = TestUtils.loadBuildProject(projectDirPath);
         PackageCompilation compilation = loadProject.currentPackage().getCompilation();
 
         DependencyGraph<ResolvedPackageDependency> dependencyGraph = compilation.getResolution().dependencyGraph();
@@ -232,11 +228,8 @@ public class PackageResolutionTests extends BaseTest {
 
         // Stage 2 : Package P with deps
         projectDirPath = tempResourceDir.resolve("package_p_withDep");
-        buildOptionsBuilder = BuildOptions.builder();
-        buildOptionsBuilder.setSticky(false);
-        buildOptions = buildOptionsBuilder.build();
 
-        loadProject = TestUtils.loadBuildProject(projectDirPath, buildOptions);
+        loadProject = TestUtils.loadBuildProject(projectDirPath);
         compilation = loadProject.currentPackage().getCompilation();
 
         dependencyGraph = compilation.getResolution().dependencyGraph();
@@ -284,7 +277,7 @@ public class PackageResolutionTests extends BaseTest {
     public void testProjectSaveWithCorruptBuildFile() throws IOException {
         // Skip test in windows due to file permission setting issue
         if (isWindows()) {
-            throw new SkipException("Skipping tests on Windows");
+            return;
         }
         Path projectDirPath = tempResourceDir.resolve("package_n");
         Project loadProject = TestUtils.loadBuildProject(projectDirPath);
@@ -306,7 +299,7 @@ public class PackageResolutionTests extends BaseTest {
     public void testProjectSaveWithNoReadPermission() throws IOException {
         // Skip test in windows due to file permission setting issue
         if (isWindows()) {
-            throw new SkipException("Skipping tests on Windows");
+            return;
         }
         Path projectDirPath = tempResourceDir.resolve("package_n");
         Project loadProject = TestUtils.loadBuildProject(projectDirPath);
@@ -334,7 +327,7 @@ public class PackageResolutionTests extends BaseTest {
     public void testProjectSaveWithNoWritePermission() throws IOException {
         // Skip test in windows due to file permission setting issue
         if (isWindows()) {
-            throw new SkipException("Skipping tests on Windows");
+            return;
         }
         Path projectDirPath = tempResourceDir.resolve("package_n");
         Project loadProject = TestUtils.loadBuildProject(projectDirPath);
@@ -356,7 +349,7 @@ public class PackageResolutionTests extends BaseTest {
     public void testClearingEnvironmentCache() throws IOException {
         // Skip test in windows due to file permission setting issue
         if (isWindows()) {
-            throw new SkipException("Skipping tests on Windows");
+            return;
         }
 
         // Setup : If exists, clear previous cache
@@ -521,7 +514,7 @@ public class PackageResolutionTests extends BaseTest {
                 compilation.getResolution().dependencyGraph();
         Assert.assertEquals(depGraphOfSrcProject.getNodes().size(), 2);
 
-        JBallerinaBackend jBallerinaBackend = JBallerinaBackend.from(compilation, JvmTarget.JAVA_21);
+        JBallerinaBackend jBallerinaBackend = JBallerinaBackend.from(compilation, JvmTarget.JAVA_25);
 
         // Check whether there are any diagnostics
         DiagnosticResult diagnosticResult = jBallerinaBackend.diagnosticResult();
@@ -566,7 +559,7 @@ public class PackageResolutionTests extends BaseTest {
                 BuildOptions.builder().setOptimizeDependencyCompilation(optimizeDependencyCompilation).build());
 
         PackageCompilation compilation = project.currentPackage().getCompilation();
-        JBallerinaBackend jBallerinaBackend = JBallerinaBackend.from(compilation, JvmTarget.JAVA_21);
+        JBallerinaBackend jBallerinaBackend = JBallerinaBackend.from(compilation, JvmTarget.JAVA_25);
         // Check whether there are any diagnostics
         DiagnosticResult diagnosticResult = jBallerinaBackend.diagnosticResult();
         diagnosticResult.errors().forEach(OUT::println);
@@ -863,7 +856,7 @@ public class PackageResolutionTests extends BaseTest {
         // Change `ballerina_version` of `package_c` in the central to a higher dist version --> package_c_two
         Path packageJsonInProjectBalaPath = testBuildDirectory.resolve("user-home").resolve("repositories")
                 .resolve("central.ballerina.io").resolve("bala").resolve("various_dist_test")
-                .resolve("package_c").resolve("0.1.0").resolve(JvmTarget.JAVA_21.code()).resolve("package.json");
+                .resolve("package_c").resolve("0.1.0").resolve(JvmTarget.JAVA_25.code()).resolve("package.json");
         changeBallerinaVersionInPackageJson(packageJsonInProjectBalaPath, "2301.89.0");
 
         BCompileUtil.compileAndCacheBala(

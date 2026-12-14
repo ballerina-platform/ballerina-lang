@@ -96,7 +96,7 @@ public class CreateExecutableTask implements Task {
         }
         try {
             PackageCompilation pkgCompilation = project.currentPackage().getCompilation();
-            JBallerinaBackend jBallerinaBackend = JBallerinaBackend.from(pkgCompilation, JvmTarget.JAVA_21);
+            JBallerinaBackend jBallerinaBackend = JBallerinaBackend.from(pkgCompilation, JvmTarget.JAVA_25);
             long start = 0;
             if (project.buildOptions().dumpBuildTime()) {
                 start = System.currentTimeMillis();
@@ -133,6 +133,9 @@ public class CreateExecutableTask implements Task {
             // Print diagnostics found during emit executable
             if (!emitResult.diagnostics().diagnostics().isEmpty() && !isHideTaskOutput) {
                 emitResult.diagnostics().diagnostics().forEach(d -> out.println("\n" + d.toString()));
+            }
+            if (emitResult.diagnostics().hasErrors()) {
+                throw createLauncherException("build failed due to errors");
             }
 
         } catch (ProjectException e) {

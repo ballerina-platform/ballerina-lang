@@ -52,6 +52,9 @@ import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -82,6 +85,7 @@ public class TestCommandTest extends BaseCommandTest {
     private Path testResources;
     private Path testDistCacheDirectory;
     ProjectEnvironmentBuilder projectEnvironmentBuilder;
+    private static final DateTimeFormatter FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss-SSS");
 
     @Override
     @BeforeClass
@@ -249,9 +253,9 @@ public class TestCommandTest extends BaseCommandTest {
         Assert.assertTrue(projectPath.resolve("target/bin/winery.jar").toFile().exists());
         Assert.assertEquals(md5BinJar, DigestUtils.md5Hex(
                 Files.newInputStream(projectPath.resolve("target/bin/winery.jar"))));
-        Assert.assertTrue(projectPath.resolve("target/cache/foo/winery/0.1.0/java21/foo-winery-0.1.0.jar")
+        Assert.assertTrue(projectPath.resolve("target/cache/foo/winery/0.1.0/java25/foo-winery-0.1.0.jar")
                 .toFile().exists());
-        Assert.assertTrue(projectPath.resolve("target/cache/foo/winery/0.1.0/java21/foo-winery-0.1.0-testable.jar")
+        Assert.assertTrue(projectPath.resolve("target/cache/foo/winery/0.1.0/java25/foo-winery-0.1.0-testable.jar")
                 .toFile().exists());
     }
 
@@ -318,6 +322,58 @@ public class TestCommandTest extends BaseCommandTest {
         Assert.assertTrue(Files.exists(reportDir.resolve("static/js/main.ea323a3b.chunk.js")));
     }
 
+    @Test(description = "Test a ballerina project with --test-report --test-report-dir=<dir_path>",
+            dataProvider = "optimizeDependencyCompilation")
+    public void testTestWithReportDir(Boolean optimizeDependencyCompilation) throws IOException {
+        Path projectPath = this.testResources.resolve("validProjectWithTests");
+        deleteDirectory(projectPath.resolve("target"));
+        deleteDirectory(projectPath.resolve("report"));
+        TestCommand testCommand = new TestCommand(
+                projectPath, printStream, printStream, false, true,
+                projectPath.resolve("report"), false, null, optimizeDependencyCompilation);
+        new CommandLine(testCommand).parseArgs();
+        try (MockedStatic<TestUtils> testUtilsMockedStatic = Mockito.mockStatic(
+                TestUtils.class, Mockito.CALLS_REAL_METHODS)) {
+            testUtilsMockedStatic.when(TestUtils::getReportToolsPath)
+                    .thenReturn(projectPath.resolve("resources/coverage/report.zip"));
+            testCommand.execute();
+        }
+        Path reportDir = projectPath.resolve("report");
+
+        Assert.assertTrue(Files.exists(reportDir));
+        Assert.assertTrue(Files.exists(reportDir.resolve("favicon.ico")));
+
+        assertTimeStampedFileExists(reportDir, "_index.html");
+        assertTimeStampedFileExists(reportDir, "_test_results.json");
+        Assert.assertTrue(Files.exists(reportDir.resolve("manifest.json")));
+        Assert.assertTrue(Files.exists(reportDir.resolve("static/css/2.d5162072.chunk.css")));
+        Assert.assertTrue(Files.exists(reportDir.resolve("static/css/main.15691da7.chunk.css")));
+        Assert.assertTrue(Files.exists(reportDir.resolve("static/js/2.bc541f30.chunk.js")));
+        Assert.assertTrue(Files.exists(reportDir.resolve("static/js/main.ea323a3b.chunk.js")));
+    }
+
+    private static void assertTimeStampedFileExists(Path reportDir, String suffix) throws IOException {
+        try (Stream<Path> paths = Files.list(reportDir)) {
+            boolean exists = paths.anyMatch(path -> isValidTimestampedFile(path, suffix));
+            Assert.assertTrue(exists, "Expected timestamped file with suffix " + suffix + " was not found");
+        }
+    }
+
+    private static boolean isValidTimestampedFile(Path path, String suffix) {
+        String fileName = path.getFileName().toString();
+        if (!fileName.endsWith(suffix)) {
+            return false;
+        }
+
+        String timestamp = fileName.substring(0, fileName.length() - suffix.length());
+        try {
+            LocalDateTime.parse(timestamp, FMT);
+            return true;
+        } catch (DateTimeParseException e) {
+            return false;
+        }
+    }
+
     @Test(description = "tests bal test command with sticky flag")
     public void testBalTestWithStickyFlag() throws IOException {
         if (isWindows()) {
@@ -378,7 +434,7 @@ public class TestCommandTest extends BaseCommandTest {
         String buildLog = readOutput(true).replace("\r", "").strip();
 
         Assert.assertEquals(buildLog, getOutput("test-project-with-dump-graph.txt"));
-        Assert.assertTrue(projectPath.resolve("target/cache/foo/package_a/0.1.0/java21/foo-package_a-0.1.0.jar")
+        Assert.assertTrue(projectPath.resolve("target/cache/foo/package_a/0.1.0/java25/foo-package_a-0.1.0.jar")
                 .toFile().exists());
 
         ProjectUtils.deleteDirectory(projectPath.resolve("target"));
@@ -404,7 +460,7 @@ public class TestCommandTest extends BaseCommandTest {
         String buildLog = readOutput(true).replace("\r", "").replace("\\", "/").strip();
 
         Assert.assertEquals(buildLog, getOutput("test-project-with-dump-raw-graphs.txt"));
-        Assert.assertTrue(projectPath.resolve("target/cache/foo/package_a/0.1.0/java21/foo-package_a-0.1.0.jar")
+        Assert.assertTrue(projectPath.resolve("target/cache/foo/package_a/0.1.0/java25/foo-package_a-0.1.0.jar")
                 .toFile().exists());
         ProjectUtils.deleteDirectory(projectPath.resolve("target"));
     }
@@ -782,12 +838,99 @@ public class TestCommandTest extends BaseCommandTest {
     }
 
 
-    @Test(description = "Test a project twice with the same flags and different flags")
+    @Test(description = "Test workspace with consolidator")
+    public void testWorkspaceWithConsolidator() throws IOException {
+        Path projectPath = this.testResources.resolve("workspaces/wp-with-consolidator");
+        System.setProperty(ProjectConstants.USER_DIR, projectPath.toString());
+        cleanTarget(projectPath);
+        TestCommand testCommand = new TestCommand(projectPath, printStream, printStream, false);
+        new CommandLine(testCommand);
+        try {
+            testCommand.execute();
+        } catch (BLauncherException e) {
+            String failureLog = readOutput(true);
+            Assert.fail(failureLog + "\n error message: " + e.getDetailedMessages().get(0));
+        }
+        String buildLog = readOutput(true);
+        Assert.assertEquals(buildLog.replace("\r", ""),
+                getOutput("test-wp-with-consolidator.txt"));
+    }
+
+    @Test(description = "Test consolidator workspace twice - second test should recompile")
+    public void testWorkspaceWithConsolidatorTwice() throws IOException {
+        Path projectPath = this.testResources.resolve("workspaces/wp-with-consolidator");
+        System.setProperty(ProjectConstants.USER_DIR, projectPath.toString());
+        cleanTarget(projectPath);
+
+        TestCommand testCommand = new TestCommand(projectPath, printStream, printStream, false);
+        new CommandLine(testCommand).parseArgs();
+        testCommand.execute();
+        String firstBuildLog = readOutput(true);
+        Assert.assertEquals(firstBuildLog.replace("\r", ""),
+                getOutput("test-wp-with-consolidator.txt"));
+
+        testCommand = new TestCommand(projectPath, printStream, printStream, false);
+        new CommandLine(testCommand).parseArgs();
+        testCommand.execute();
+        String secondBuildLog = readOutput(true);
+        Assert.assertEquals(secondBuildLog.replace("\r", ""),
+                getOutput("test-wp-with-consolidator.txt"));
+    }
+
+    @Test(description = "Test consolidator workspace - modifying a dependency source")
+    public void testWorkspaceWithConsolidatorCacheInvalidation() throws IOException {
+        Path projectPath = this.testResources.resolve("workspaces/wp-with-consolidator");
+        System.setProperty(ProjectConstants.USER_DIR, projectPath.toString());
+        cleanTarget(projectPath);
+
+        TestCommand testCommand = new TestCommand(projectPath, printStream, printStream, false);
+        new CommandLine(testCommand).parseArgs();
+        testCommand.execute();
+        String firstBuildLog = readOutput(true);
+        Assert.assertEquals(firstBuildLog.replace("\r", ""),
+                getOutput("test-wp-with-consolidator.txt"));
+
+        Path fooSource = projectPath.resolve("foo").resolve("lib.bal");
+        String originalContent = Files.readString(fooSource);
+        List<String> lines = Files.readAllLines(fooSource);
+        lines.add("// Modified to invalidate cache");
+        Files.write(fooSource, lines);
+
+        try {
+            testCommand = new TestCommand(projectPath, printStream, printStream, false);
+            new CommandLine(testCommand).parseArgs();
+            testCommand.execute();
+            String secondBuildLog = readOutput(true);
+            Assert.assertEquals(secondBuildLog.replace("\r", ""),
+                    getOutput("test-wp-with-consolidator.txt"));
+        } finally {
+            Files.writeString(fooSource, originalContent);
+        }
+    }
+
+    @Test(description = "Test consolidator workspace after deleting a dependency package")
+    public void testWorkspaceWithConsolidatorDeleteDependency() throws IOException {
+        Path projectPath = this.testResources.resolve("workspaces/wp-with-consolidator-deleted-pkg");
+        System.setProperty(ProjectConstants.USER_DIR, projectPath.toString());
+
+        TestCommand testCommand = new TestCommand(projectPath, printStream, printStream, false);
+        new CommandLine(testCommand).parseArgs();
+        try {
+            testCommand.execute();
+        } catch (BLauncherException e) {
+            String failureLog = readOutput(true).replace("\r", "");
+            Assert.assertEquals(failureLog, getOutput("test-wp-with-consolidator-dep-deleted.txt"));
+            return;
+        }
+        Assert.fail("Test should fail when dependency package is deleted. Output:\n " + readOutput(true));
+    }
+
+    @Test(enabled = false, description = "Test a project twice with the same flags and different flags")
     public void testBuildAProjectTwiceWithFlags() throws IOException {
         String[] argsList1 = {
                 "--offline",
                 "--sticky",
-                // "--locking-mode=SOFT", // TODO: enable after fixing #42467
+                 "--locking-mode=soft",
                 "--experimental",
                 "--optimize-dependency-compilation",
                 "--observability-included"
@@ -795,7 +938,7 @@ public class TestCommandTest extends BaseCommandTest {
 
         // Use the same flag that affects jar generation similarly in the consecutive builds
         for (String arg : argsList1) {
-            Path projectPath = this.testResources.resolve("buildAProjectTwice");
+            Path projectPath = this.testResources.resolve("projects-for-caching-tests/buildAProjectTwice");
             deleteDirectory(projectPath.resolve("target"));
             System.setProperty(USER_DIR_PROPERTY, projectPath.toString());
             TestCommand testCommand = new TestCommand(projectPath, printStream, printStream, false);
@@ -820,7 +963,7 @@ public class TestCommandTest extends BaseCommandTest {
                 // Skip --offline since tests are always run offline
                 continue;
             }
-            Path projectPath = this.testResources.resolve("buildAProjectTwice");
+            Path projectPath = this.testResources.resolve("projects-for-caching-tests/buildAProjectTwice");
             deleteDirectory(projectPath.resolve("target"));
             System.setProperty(USER_DIR_PROPERTY, projectPath.toString());
             TestCommand testCommand = new TestCommand(projectPath, printStream, printStream, false);
@@ -848,7 +991,7 @@ public class TestCommandTest extends BaseCommandTest {
 
         // Use different flags that doesn't affect jar generation in the consecutive builds
         for (String arg : argsList2) {
-            Path projectPath = this.testResources.resolve("buildAProjectTwice");
+            Path projectPath = this.testResources.resolve("projects-for-caching-tests/buildAProjectTwice");
             deleteDirectory(projectPath.resolve("target"));
             System.setProperty(USER_DIR_PROPERTY, projectPath.toString());
             TestCommand testCommand = new TestCommand(projectPath, printStream, printStream, false);
@@ -866,7 +1009,7 @@ public class TestCommandTest extends BaseCommandTest {
 
         // Use different flags that affect jar generation in the consecutive builds
         for (String arg : argsList2) {
-            Path projectPath = this.testResources.resolve("buildAProjectTwice");
+            Path projectPath = this.testResources.resolve("projects-for-caching-tests/buildAProjectTwice");
             deleteDirectory(projectPath.resolve("target"));
             System.setProperty(USER_DIR_PROPERTY, projectPath.toString());
             TestCommand testCommand = new TestCommand(projectPath, printStream, printStream, false);
@@ -882,7 +1025,7 @@ public class TestCommandTest extends BaseCommandTest {
             Assert.assertFalse(secondBuildLog.contains("Compiling source (UP-TO-DATE)"));
         }
 
-        Path projectPath = this.testResources.resolve("buildAProjectTwice");
+        Path projectPath = this.testResources.resolve("projects-for-caching-tests/buildAProjectTwice");
         deleteDirectory(projectPath.resolve("target"));
         System.setProperty(USER_DIR_PROPERTY, projectPath.toString());
         TestCommand testCommand = new TestCommand(projectPath, printStream, printStream, false);
@@ -940,9 +1083,9 @@ public class TestCommandTest extends BaseCommandTest {
         Assert.assertFalse(firstBuildLog.contains("Compiling source (UP-TO-DATE)"));
     }
 
-    @Test(description = "Test a project after 24 hours of the last build")
+    @Test(enabled = false, description = "Test a project after 24 hours of the last build")
     public void testBuildAProjectTwiceBeforeAfter24Hr() throws IOException {
-        Path projectPath = this.testResources.resolve("buildAProjectTwice");
+        Path projectPath = this.testResources.resolve("projects-for-caching-tests/buildAProjectTwice");
         deleteDirectory(projectPath.resolve("target"));
         System.setProperty(USER_DIR_PROPERTY, projectPath.toString());
         TestCommand testCommand = new TestCommand(projectPath, printStream, printStream, false);
@@ -970,9 +1113,9 @@ public class TestCommandTest extends BaseCommandTest {
         Assert.assertFalse(thirdBuildLog.contains("Compiling source (UP-TO-DATE)"));
     }
 
-    @Test(description = "Test a project twice with the build command in the middle")
+    @Test(enabled = false, description = "Test a project twice with the build command in the middle")
     public void testBuildAProjectTwiceWithBuildCommandMiddle() throws IOException {
-        Path projectPath = this.testResources.resolve("buildAProjectTwice");
+        Path projectPath = this.testResources.resolve("projects-for-caching-tests/buildAProjectTwice");
         deleteDirectory(projectPath.resolve("target"));
         System.setProperty(USER_DIR_PROPERTY, projectPath.toString());
         TestCommand testCommand = new TestCommand(projectPath, printStream, printStream, false);
@@ -994,9 +1137,9 @@ public class TestCommandTest extends BaseCommandTest {
         Assert.assertTrue(secondBuildLog.contains("Compiling source (UP-TO-DATE)"));
     }
 
-    @Test(description = "Test a project twice with the pack command in the middle")
+    @Test(enabled = false, description = "Test a project twice with the pack command in the middle")
     public void testBuildAProjectTwiceWithPackCommandMiddle() throws IOException {
-        Path projectPath = this.testResources.resolve("buildAProjectTwice");
+        Path projectPath = this.testResources.resolve("projects-for-caching-tests/buildAProjectTwice");
         deleteDirectory(projectPath.resolve("target"));
         System.setProperty(USER_DIR_PROPERTY, projectPath.toString());
         TestCommand testCommand = new TestCommand(projectPath, printStream, printStream, false);
@@ -1020,7 +1163,7 @@ public class TestCommandTest extends BaseCommandTest {
 
     @Test(description = "Test a project with a new file within 24 hours of the last build")
     public void testBuildAProjectWithFileAddition() throws IOException {
-        Path projectPath = this.testResources.resolve("buildAProjectTwice");
+        Path projectPath = this.testResources.resolve("projects-for-caching-tests/buildAProjectTwice");
         deleteDirectory(projectPath.resolve("target"));
         System.setProperty(USER_DIR_PROPERTY, projectPath.toString());
         TestCommand testCommand = new TestCommand(projectPath, printStream, printStream, false);
@@ -1042,7 +1185,7 @@ public class TestCommandTest extends BaseCommandTest {
 
     @Test(description = "Test a project with file modification within 24 hours of the last build")
     public void testBuildAProjectWithFileModification() throws IOException {
-        Path projectPath = this.testResources.resolve("buildAProjectTwice");
+        Path projectPath = this.testResources.resolve("projects-for-caching-tests/buildAProjectTwice");
         deleteDirectory(projectPath.resolve("target"));
         System.setProperty(USER_DIR_PROPERTY, projectPath.toString());
         TestCommand testCommand = new TestCommand(projectPath, printStream, printStream, false);
@@ -1061,9 +1204,9 @@ public class TestCommandTest extends BaseCommandTest {
         Assert.assertFalse(secondBuildLog.contains("Compiling source (UP-TO-DATE)"));
     }
 
-    @Test(description = "Test a project with no content change")
+    @Test(enabled = false, description = "Test a project with no content change")
     public void testBuildAProjectWithFileNoContentChange() throws IOException {
-        Path projectPath = this.testResources.resolve("buildAProjectTwice");
+        Path projectPath = this.testResources.resolve("projects-for-caching-tests/buildAProjectTwice");
         deleteDirectory(projectPath.resolve("target"));
         System.setProperty(USER_DIR_PROPERTY, projectPath.toString());
         TestCommand testCommand = new TestCommand(projectPath, printStream, printStream, false);

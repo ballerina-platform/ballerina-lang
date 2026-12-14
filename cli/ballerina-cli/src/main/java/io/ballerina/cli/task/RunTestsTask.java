@@ -193,7 +193,7 @@ public class RunTestsTask implements Task {
         }
 
         PackageCompilation packageCompilation = project.currentPackage().getCompilation();
-        JBallerinaBackend jBallerinaBackend = JBallerinaBackend.from(packageCompilation, JvmTarget.JAVA_21);
+        JBallerinaBackend jBallerinaBackend = JBallerinaBackend.from(packageCompilation, JvmTarget.JAVA_25);
         JarResolver jarResolver = jBallerinaBackend.jarResolver();
 
         // Only tests in packages are executed so default packages i.e. single bal files which has the package name
@@ -237,6 +237,19 @@ public class RunTestsTask implements Task {
             if (testResult != 0) {
                 cleanTempCache(project, cachesRoot);
                 this.testResult.set(testResult);
+                throw createLauncherException("there are test failures");
+            }
+
+            if (minCoverage != null && coverage) {
+                if (testReport == null || testReport.getPackages().isEmpty()) {
+                    throw createLauncherException("Test report is not available for coverage evaluation.");
+                }
+                float coveragePercentage = testReport.getPackages().getLast().getCoveragePercentage();
+                if (coveragePercentage < minCoverage) {
+                    cleanTempCache(project, cachesRoot);
+                    throw createLauncherException("code coverage is below the minimum threshold of " + minCoverage
+                            + "%, current coverage is " + coveragePercentage + "%");
+                }
             }
         } else {
             out.println("\tNo tests found");
@@ -462,7 +475,9 @@ public class RunTestsTask implements Task {
                 this.groupList, this.disableGroupList, this.singleExecTests, this.isRerunTestExecution,
                 this.listGroups, this.cliArgs, false, isParallelExecution);
 
-        ProcessBuilder processBuilder = new ProcessBuilder(cmdArgs).inheritIO();
+        ProcessBuilder processBuilder = new ProcessBuilder(cmdArgs)
+                .directory(TestUtils.getTestProcessWorkingDirectory(currentPackage).toFile())
+                .inheritIO();
         Process proc = processBuilder.start();
         return proc.waitFor();
     }
@@ -487,7 +502,9 @@ public class RunTestsTask implements Task {
                 this.groupList, this.disableGroupList, this.singleExecTests, this.isRerunTestExecution,
                 this.listGroups, this.cliArgs, false, isParallelExecution);
 
-        ProcessBuilder processBuilder = new ProcessBuilder(cmdArgs).inheritIO();
+        ProcessBuilder processBuilder = new ProcessBuilder(cmdArgs)
+                .directory(TestUtils.getTestProcessWorkingDirectory(currentPackage).toFile())
+                .inheritIO();
         Process proc = processBuilder.start();
         return proc.waitFor();
     }

@@ -89,7 +89,7 @@ public class PackageResolutionIntegrationTests extends BaseTest {
         ctx.getCurrentXmlTest().addParameter("packagePath", String.valueOf(projectDirPath));
         ctx.getCurrentXmlTest().addParameter("deleteDependenciesToml", "true");
 
-        BuildProject buildProject = BuildProject.load(projectEnvironmentBuilder, projectDirPath);
+        BuildProject buildProject = TestUtils.loadBuildProject(projectEnvironmentBuilder, projectDirPath);
         buildProject.save();
         failIfDiagnosticsExists(buildProject);
         // Compare Dependencies.toml file
@@ -103,7 +103,7 @@ public class PackageResolutionIntegrationTests extends BaseTest {
         cacheDependencyToCentralRepository(tempResourceDir.resolve("package_a_1_1_0"));
 
         // 2. Build package_c again w/o deleting Dependencies.toml and build file
-        BuildProject buildProjectAgain = BuildProject.load(projectEnvironmentBuilder, projectDirPath);
+        BuildProject buildProjectAgain = TestUtils.loadBuildProject(projectEnvironmentBuilder, projectDirPath);
         buildProjectAgain.save();
         failIfDiagnosticsExists(buildProjectAgain);
         // Compare Dependencies.toml file
@@ -113,8 +113,7 @@ public class PackageResolutionIntegrationTests extends BaseTest {
 
         // 3. Build package_c w/o deleting Dependencies.toml, after deleting build file and setting sticky == false
         deleteBuildFile(projectDirPath);
-        BuildProject buildProject3 = BuildProject.load(projectEnvironmentBuilder, projectDirPath,
-                BuildOptions.builder().setSticky(false).build());
+        BuildProject buildProject3 = TestUtils.loadBuildProject(projectEnvironmentBuilder, projectDirPath);
         buildProject3.save();
         failIfDiagnosticsExists(buildProject3);
         // Compare Dependencies.toml file
@@ -124,7 +123,7 @@ public class PackageResolutionIntegrationTests extends BaseTest {
 
         // 4. Build package_c again after deleting Dependencies.toml and build file
         deleteDependenciesTomlAndBuildFile(projectDirPath);
-        BuildProject buildProject4 = BuildProject.load(projectEnvironmentBuilder, projectDirPath);
+        BuildProject buildProject4 = TestUtils.loadBuildProject(projectEnvironmentBuilder, projectDirPath);
         buildProject4.save();
         failIfDiagnosticsExists(buildProject4);
         // Compare Dependencies.toml file
@@ -134,8 +133,7 @@ public class PackageResolutionIntegrationTests extends BaseTest {
 
         // 5. Build package_c again after deleting Dependencies.toml and build file, and setting sticky == false
         deleteDependenciesTomlAndBuildFile(projectDirPath);
-        BuildProject buildProject5 = BuildProject.load(projectEnvironmentBuilder, projectDirPath,
-                BuildOptions.builder().setSticky(false).build());
+        BuildProject buildProject5 = TestUtils.loadBuildProject(projectEnvironmentBuilder, projectDirPath);
         buildProject5.save();
         // Compare Dependencies.toml file
         // package_a ---> 1.1.0 minor version
@@ -161,7 +159,7 @@ public class PackageResolutionIntegrationTests extends BaseTest {
         ctx.getCurrentXmlTest().addParameter("packagePath", String.valueOf(projectDirPath));
         ctx.getCurrentXmlTest().addParameter("deleteDependenciesToml", "true");
 
-        BuildProject buildProject = BuildProject.load(projectEnvironmentBuilder, projectDirPath);
+        BuildProject buildProject = TestUtils.loadBuildProject(projectEnvironmentBuilder, projectDirPath);
         buildProject.save();
         failIfDiagnosticsExists(buildProject);
         // Compare Dependencies.toml file
@@ -185,7 +183,7 @@ public class PackageResolutionIntegrationTests extends BaseTest {
         ctx.getCurrentXmlTest().addParameter("packagePath", String.valueOf(projectDirPath));
         ctx.getCurrentXmlTest().addParameter("deleteDependenciesToml", "true");
 
-        BuildProject buildProject = BuildProject.load(projectEnvironmentBuilder, projectDirPath);
+        BuildProject buildProject = TestUtils.loadBuildProject(projectEnvironmentBuilder, projectDirPath);
         buildProject.save();
         failIfDiagnosticsExists(buildProject);
         // Compare Dependencies.toml file
@@ -195,7 +193,7 @@ public class PackageResolutionIntegrationTests extends BaseTest {
 
         // 2. Build package_c w/o deleting Dependencies.toml, after deleting build file and setting sticky == false
         deleteBuildFile(projectDirPath);
-        BuildProject buildProject3 = BuildProject.load(projectEnvironmentBuilder, projectDirPath,
+        BuildProject buildProject3 = TestUtils.loadBuildProject(projectEnvironmentBuilder, projectDirPath,
                 BuildOptions.builder().setSticky(false).build());
         buildProject3.save();
         failIfDiagnosticsExists(buildProject3);
@@ -206,7 +204,7 @@ public class PackageResolutionIntegrationTests extends BaseTest {
 
         // 3. Build package_c again after deleting Dependencies.toml and build file
         deleteDependenciesTomlAndBuildFile(projectDirPath);
-        BuildProject buildProject4 = BuildProject.load(projectEnvironmentBuilder, projectDirPath);
+        BuildProject buildProject4 = TestUtils.loadBuildProject(projectEnvironmentBuilder, projectDirPath);
         buildProject4.save();
         failIfDiagnosticsExists(buildProject4);
         // Compare Dependencies.toml file
@@ -216,7 +214,7 @@ public class PackageResolutionIntegrationTests extends BaseTest {
 
         // 4. Build package_c again after deleting Dependencies.toml and build file, and setting sticky == false
         deleteDependenciesTomlAndBuildFile(projectDirPath);
-        BuildProject buildProject5 = BuildProject.load(projectEnvironmentBuilder, projectDirPath,
+        BuildProject buildProject5 = TestUtils.loadBuildProject(projectEnvironmentBuilder, projectDirPath,
                 BuildOptions.builder().setSticky(false).build());
         buildProject5.save();
         // Compare Dependencies.toml file
@@ -239,7 +237,7 @@ public class PackageResolutionIntegrationTests extends BaseTest {
         ctx.getCurrentXmlTest().addParameter("packagePath", String.valueOf(projectDirPath));
         ctx.getCurrentXmlTest().addParameter("deleteDependenciesToml", "true");
 
-        BuildProject buildProject = BuildProject.load(projectEnvironmentBuilder, projectDirPath);
+        BuildProject buildProject = TestUtils.loadBuildProject(projectEnvironmentBuilder, projectDirPath);
         buildProject.save();
         failIfDiagnosticsExists(buildProject);
         // Compare Dependencies.toml file
@@ -273,7 +271,7 @@ public class PackageResolutionIntegrationTests extends BaseTest {
         ctx.getCurrentXmlTest().addParameter("packagePath", String.valueOf(projectDirPath));
         ctx.getCurrentXmlTest().addParameter("deleteDependenciesToml", "true");
 
-        BuildProject buildProject = BuildProject.load(projectEnvironmentBuilder, projectDirPath);
+        BuildProject buildProject = TestUtils.loadBuildProject(projectEnvironmentBuilder, projectDirPath);
         buildProject.save();
         failIfDiagnosticsExists(buildProject);
         // Compare Dependencies.toml file
@@ -293,7 +291,7 @@ public class PackageResolutionIntegrationTests extends BaseTest {
         BCompileUtil.compileAndCacheBala(tempResourceDir.resolve("package_j_2_0_0"), testDistCacheDirectory,
                 projectEnvironmentBuilder);
         // Build package_l again
-        BuildProject buildProject1 = BuildProject.load(projectEnvironmentBuilder, projectDirPath);
+        BuildProject buildProject1 = TestUtils.loadBuildProject(projectEnvironmentBuilder, projectDirPath);
         buildProject1.save();
         failIfDiagnosticsExists(buildProject1);
         // Compare Dependencies.toml file
@@ -314,7 +312,7 @@ public class PackageResolutionIntegrationTests extends BaseTest {
         ctx.getCurrentXmlTest().addParameter("packagePath", String.valueOf(projectDirPath));
         ctx.getCurrentXmlTest().addParameter("deleteDependenciesToml", "true");
 
-        BuildProject buildProject = BuildProject.load(projectEnvironmentBuilder, projectDirPath);
+        BuildProject buildProject = TestUtils.loadBuildProject(projectEnvironmentBuilder, projectDirPath);
         buildProject.save();
         failIfDiagnosticsExists(buildProject);
         // Compare Dependencies.toml file
@@ -335,7 +333,7 @@ public class PackageResolutionIntegrationTests extends BaseTest {
         // Build package_f w/o deleting Dependencies.toml and build file
         // package_f       ---> package_e 2.0.0, 2.0.2
         // package_e 2.0.2 ---> package_d 1.0.0
-        BuildProject buildProject2 = BuildProject.load(projectEnvironmentBuilder, projectDirPath2);
+        BuildProject buildProject2 = TestUtils.loadBuildProject(projectEnvironmentBuilder, projectDirPath2);
         buildProject2.save();
         failIfDiagnosticsExists(buildProject2);
         // Compare Dependencies.toml file
@@ -345,7 +343,7 @@ public class PackageResolutionIntegrationTests extends BaseTest {
 
         // 3. Build package_f after deleting build file and Dependencies.toml
         deleteDependenciesTomlAndBuildFile(projectDirPath2);
-        BuildProject buildProject3 = BuildProject.load(projectEnvironmentBuilder, projectDirPath2);
+        BuildProject buildProject3 = TestUtils.loadBuildProject(projectEnvironmentBuilder, projectDirPath2);
         buildProject3.save();
         failIfDiagnosticsExists(buildProject3);
         // Compare Dependencies.toml file
@@ -369,7 +367,7 @@ public class PackageResolutionIntegrationTests extends BaseTest {
         // project --> package_protobuf:0.6.0
         BCompileUtil.compileAndCacheBala(tempResourceDir.resolve("package_r_0_6_0"), testDistCacheDirectory,
                 projectEnvironmentBuilder);
-        BuildProject buildProject1 = BuildProject.load(projectEnvironmentBuilder, projectDirPath);
+        BuildProject buildProject1 = TestUtils.loadBuildProject(projectEnvironmentBuilder, projectDirPath);
         buildProject1.save();
         failIfDiagnosticsExists(buildProject1);
 
@@ -381,7 +379,7 @@ public class PackageResolutionIntegrationTests extends BaseTest {
                 projectEnvironmentBuilder);
         // Sticky
         deleteBuildFile(projectDirPath);
-        BuildProject buildProject2 = BuildProject.load(projectEnvironmentBuilder, projectDirPath);
+        BuildProject buildProject2 = TestUtils.loadBuildProject(projectEnvironmentBuilder, projectDirPath);
         buildProject2.save();
         failIfDiagnosticsExists(buildProject2);
 
@@ -390,7 +388,7 @@ public class PackageResolutionIntegrationTests extends BaseTest {
 
         // No Sticky
         deleteBuildFile(projectDirPath);
-        BuildProject buildProject3 = BuildProject.load(projectEnvironmentBuilder, projectDirPath,
+        BuildProject buildProject3 = TestUtils.loadBuildProject(projectEnvironmentBuilder, projectDirPath,
                 BuildOptions.builder().setSticky(false).build());
         buildProject3.save();
         failIfDiagnosticsExists(buildProject3);
@@ -408,7 +406,7 @@ public class PackageResolutionIntegrationTests extends BaseTest {
         // project --> package_protobuf:0.6.0
         BCompileUtil.compileAndCacheBala(tempResourceDir.resolve("package_r_0_6_0"), testDistCacheDirectory,
                 projectEnvironmentBuilder);
-        BuildProject buildProject1 = BuildProject.load(projectEnvironmentBuilder, projectDirPath);
+        BuildProject buildProject1 = TestUtils.loadBuildProject(projectEnvironmentBuilder, projectDirPath);
         buildProject1.save();
         failIfDiagnosticsExists(buildProject1);
 
@@ -419,7 +417,7 @@ public class PackageResolutionIntegrationTests extends BaseTest {
         BCompileUtil.compileAndCacheBala(tempResourceDir.resolve("package_r.types.timestamp_0_6_0"),
                 testDistCacheDirectory, projectEnvironmentBuilder);
         Path projectDirPath2 = tempResourceDir.resolve("project_t_with_import");
-        BuildProject buildProject2 = BuildProject.load(projectEnvironmentBuilder, projectDirPath2);
+        BuildProject buildProject2 = TestUtils.loadBuildProject(projectEnvironmentBuilder, projectDirPath2);
         buildProject2.save();
         failIfDiagnosticsExists(buildProject2);
 
@@ -444,7 +442,7 @@ public class PackageResolutionIntegrationTests extends BaseTest {
                 projectEnvironmentBuilder);
 
         //1. Build project_o
-        BuildProject buildProject1 = BuildProject.load(projectEnvironmentBuilder, projectDirPath);
+        BuildProject buildProject1 = TestUtils.loadBuildProject(projectEnvironmentBuilder, projectDirPath);
         buildProject1.save();
         failIfDiagnosticsExists(buildProject1);
 
@@ -462,7 +460,7 @@ public class PackageResolutionIntegrationTests extends BaseTest {
 
         //2. Build project_o with sticky == true
         deleteBuildFile(projectDirPath);
-        BuildProject buildProject2 = BuildProject.load(projectEnvironmentBuilder, projectDirPath);
+        BuildProject buildProject2 = TestUtils.loadBuildProject(projectEnvironmentBuilder, projectDirPath);
         buildProject2.save();
         failIfDiagnosticsExists(buildProject2);
 
@@ -471,7 +469,7 @@ public class PackageResolutionIntegrationTests extends BaseTest {
 
         //3. Build project_o with sticky == false
         deleteBuildFile(projectDirPath);
-        BuildProject buildProject3 = BuildProject.load(projectEnvironmentBuilder, projectDirPath,
+        BuildProject buildProject3 = TestUtils.loadBuildProject(projectEnvironmentBuilder, projectDirPath,
                 BuildOptions.builder().setSticky(false).build());
         buildProject3.save();
         failIfDiagnosticsExists(buildProject3);
@@ -482,7 +480,7 @@ public class PackageResolutionIntegrationTests extends BaseTest {
         //4. Directly import package_m
         projectDirPath = tempResourceDir.resolve("project_o_with_import");
         deleteBuildFile(projectDirPath);
-        BuildProject buildProject4 = BuildProject.load(projectEnvironmentBuilder, projectDirPath,
+        BuildProject buildProject4 = TestUtils.loadBuildProject(projectEnvironmentBuilder, projectDirPath,
                 BuildOptions.builder().setSticky(false).build());
         buildProject4.save();
 
@@ -505,8 +503,7 @@ public class PackageResolutionIntegrationTests extends BaseTest {
         ctx.getCurrentXmlTest().addParameter("packagePath", String.valueOf(projectDirPath));
         ctx.getCurrentXmlTest().addParameter("deleteDependenciesToml", "true");
 
-        BuildProject buildProject2 = BuildProject.load(projectEnvironmentBuilder, projectDirPath,
-                BuildOptions.builder().build());
+        BuildProject buildProject2 = TestUtils.loadBuildProject(projectEnvironmentBuilder, projectDirPath);
         buildProject2.save();
         failIfDiagnosticsExists(buildProject2);
 
@@ -515,7 +512,7 @@ public class PackageResolutionIntegrationTests extends BaseTest {
 
         // 3. Check sticky false
         deleteBuildFile(projectDirPath);
-        BuildProject buildProject3 = BuildProject.load(projectEnvironmentBuilder, projectDirPath,
+        BuildProject buildProject3 = TestUtils.loadBuildProject(projectEnvironmentBuilder, projectDirPath,
                 BuildOptions.builder().setSticky(false).build());
         buildProject3.save();
         failIfDiagnosticsExists(buildProject3);
@@ -533,7 +530,7 @@ public class PackageResolutionIntegrationTests extends BaseTest {
         cacheDependencyToCentralRepository(tempResourceDir.resolve("package_p_1_0_0_alpha"));
 
         //1. Build project_q_pre_release_only
-        BuildProject buildProject1 = BuildProject.load(projectEnvironmentBuilder, projectDirPath);
+        BuildProject buildProject1 = TestUtils.loadBuildProject(projectEnvironmentBuilder, projectDirPath);
         buildProject1.save();
         failIfDiagnosticsExists(buildProject1);
 
@@ -548,7 +545,7 @@ public class PackageResolutionIntegrationTests extends BaseTest {
         cacheDependencyToCentralRepository(tempResourceDir.resolve("package_p_1_0_0_beta"));
 
         //2. User builds the project_q again with sticky = true as default
-        BuildProject buildProject2 = BuildProject.load(projectEnvironmentBuilder, projectDirPath);
+        BuildProject buildProject2 = TestUtils.loadBuildProject(projectEnvironmentBuilder, projectDirPath);
         buildProject2.save();
         failIfDiagnosticsExists(buildProject2);
 
@@ -558,7 +555,7 @@ public class PackageResolutionIntegrationTests extends BaseTest {
         //3. User deletes the project_q build file
         deleteBuildFile(projectDirPath);
 
-        BuildProject buildProject3 = BuildProject.load(projectEnvironmentBuilder, projectDirPath,
+        BuildProject buildProject3 = TestUtils.loadBuildProject(projectEnvironmentBuilder, projectDirPath,
                 BuildOptions.builder().setSticky(false).build());
         buildProject3.save();
         failIfDiagnosticsExists(buildProject3);
@@ -586,7 +583,7 @@ public class PackageResolutionIntegrationTests extends BaseTest {
         cacheDependencyToCentralRepository(distVersionResourcesDirectory.resolve("package_x_1_0_0"));
 
         // build package_y
-        BuildProject buildProject1 = BuildProject.load(projectEnvironmentBuilder, projectDirPath);
+        BuildProject buildProject1 = TestUtils.loadBuildProject(projectEnvironmentBuilder, projectDirPath);
         buildProject1.save();
         failIfDiagnosticsExists(buildProject1);
 
@@ -610,7 +607,7 @@ public class PackageResolutionIntegrationTests extends BaseTest {
 
         // build package_y
         deleteDirectory(projectDirPath.resolve(TARGET_DIR_NAME));
-        BuildProject buildProject1 = BuildProject.load(projectEnvironmentBuilder, projectDirPath,
+        BuildProject buildProject1 = TestUtils.loadBuildProject(projectEnvironmentBuilder, projectDirPath,
                 BuildOptions.builder().setSticky(false).build());
         buildProject1.save();
 
@@ -641,8 +638,7 @@ public class PackageResolutionIntegrationTests extends BaseTest {
 
         // build package_y
         deleteDirectory(projectDirPath.resolve(TARGET_DIR_NAME));
-        BuildProject buildProject1 = BuildProject.load(projectEnvironmentBuilder, projectDirPath,
-                BuildOptions.builder().setSticky(false).build());
+        BuildProject buildProject1 = TestUtils.loadBuildProject(projectEnvironmentBuilder, projectDirPath);
         buildProject1.save();
         assertDiagnosticCount(buildProject1, 1, "Should contain only one diagnostic regarding the distribution " +
                 "version increment");
@@ -671,8 +667,7 @@ public class PackageResolutionIntegrationTests extends BaseTest {
 
         // build package_y
         deleteDirectory(projectDirPath.resolve(TARGET_DIR_NAME));
-        BuildProject buildProject1 = BuildProject.load(projectEnvironmentBuilder, projectDirPath,
-                BuildOptions.builder().setSticky(false).build());
+        BuildProject buildProject1 = TestUtils.loadBuildProject(projectEnvironmentBuilder, projectDirPath);
         buildProject1.save();
 
         failIfDiagnosticsExists(buildProject1);
@@ -698,8 +693,7 @@ public class PackageResolutionIntegrationTests extends BaseTest {
 
         // build package_y
         deleteDirectory(projectDirPath.resolve(TARGET_DIR_NAME));
-        BuildProject buildProject1 = BuildProject.load(projectEnvironmentBuilder, projectDirPath,
-                BuildOptions.builder().setSticky(false).build());
+        BuildProject buildProject1 = TestUtils.loadBuildProject(projectEnvironmentBuilder, projectDirPath);
         buildProject1.save();
         assertDiagnosticCount(buildProject1, 1, "Should contain only one diagnostic regarding the distribution " +
                 "version increment");
@@ -728,8 +722,7 @@ public class PackageResolutionIntegrationTests extends BaseTest {
 
 
          // build package_y
-        BuildProject buildProject1 = BuildProject.load(projectEnvironmentBuilder, projectDirPath,
-                BuildOptions.builder().setSticky(false).build());
+        BuildProject buildProject1 = TestUtils.loadBuildProject(projectEnvironmentBuilder, projectDirPath);
         buildProject1.save();
         assertDiagnosticCount(buildProject1, 1, "Should contain only one diagnostic regarding the distribution " +
                 "version increment");
@@ -752,7 +745,7 @@ public class PackageResolutionIntegrationTests extends BaseTest {
         cacheDependencyToCentralRepository(distVersionResourcesDirectory.resolve("package_w_1_0_1"));
 
         // build package_y
-        BuildProject buildProject1 = BuildProject.load(projectEnvironmentBuilder, projectDirPath,
+        BuildProject buildProject1 = TestUtils.loadBuildProject(projectEnvironmentBuilder, projectDirPath,
                 BuildOptions.builder().setSticky(false).build());
         buildProject1.save();
 
@@ -778,8 +771,7 @@ public class PackageResolutionIntegrationTests extends BaseTest {
 
         // build package_y
         deleteDirectory(projectDirPath.resolve(TARGET_DIR_NAME));
-        BuildProject buildProject1 = BuildProject.load(projectEnvironmentBuilder, projectDirPath,
-                BuildOptions.builder().setSticky(false).build());
+        BuildProject buildProject1 = TestUtils.loadBuildProject(projectEnvironmentBuilder, projectDirPath);
         buildProject1.save();
         assertDiagnosticCount(buildProject1, 1, "Should contain only one diagnostic regarding the distribution " +
                 "version increment");
@@ -807,8 +799,7 @@ public class PackageResolutionIntegrationTests extends BaseTest {
 
         // build package_y
         deleteDirectory(projectDirPath.resolve(TARGET_DIR_NAME));
-        BuildProject buildProject1 = BuildProject.load(projectEnvironmentBuilder, projectDirPath,
-                BuildOptions.builder().setSticky(false).build());
+        BuildProject buildProject1 = TestUtils.loadBuildProject(projectEnvironmentBuilder, projectDirPath);
         buildProject1.save();
 
         failIfDiagnosticsExists(buildProject1);
@@ -834,8 +825,7 @@ public class PackageResolutionIntegrationTests extends BaseTest {
 
         // build package_y
         deleteDirectory(projectDirPath.resolve(TARGET_DIR_NAME));
-        BuildProject buildProject1 = BuildProject.load(projectEnvironmentBuilder, projectDirPath,
-                BuildOptions.builder().setSticky(false).build());
+        BuildProject buildProject1 = TestUtils.loadBuildProject(projectEnvironmentBuilder, projectDirPath);
         buildProject1.save();
         assertDiagnosticCount(buildProject1, 1, "Should contain only one diagnostic regarding the distribution " +
                 "version increment");
@@ -864,8 +854,7 @@ public class PackageResolutionIntegrationTests extends BaseTest {
 
 
         // build package_y
-        BuildProject buildProject1 = BuildProject.load(projectEnvironmentBuilder, projectDirPath,
-                BuildOptions.builder().setSticky(false).build());
+        BuildProject buildProject1 = TestUtils.loadBuildProject(projectEnvironmentBuilder, projectDirPath);
         buildProject1.save();
         assertDiagnosticCount(buildProject1, 1, "Should contain only one diagnostic regarding the distribution " +
                 "version increment");
@@ -875,6 +864,77 @@ public class PackageResolutionIntegrationTests extends BaseTest {
         // Should contain package_w:1.2.0, package_x:1.2.0
         assertTomlFilesEquals(projectDirPath.resolve(DEPENDENCIES_TOML),
                 projectDirPath.resolve(RESOURCE_DIR_NAME).resolve("Dependencies_11.toml"));
+    }
+
+    @Test(description = "Fresh package (no Dependencies.toml) built with sticky resolves the transitive " +
+            "dependencies to the latest compatible versions")
+    public void testCase0024(ITestContext ctx) throws IOException {
+        // package_c --> package_bb 1.0.0
+        // package_bb --> package_aa 1.0.0
+        // package_aa and package_bb are used only by testCase0024 and testCase0025, so that
+        // the dependency graph recorded in the package_bb bala (package_aa:1.0.0) is not
+        // affected by the packages cached by the other test cases.
+        // Cache package_aa:1.0.0 to central
+        cacheDependencyToCentralRepository(tempResourceDir.resolve("package_aa_1_0_0"));
+        // Cache package_bb while package_aa:1.0.0 is the only available version, so that
+        // the dependency graph of the package_bb bala records package_aa:1.0.0
+        BCompileUtil.compileAndCacheBala(tempResourceDir.resolve("package_bb_1_0_0"),
+                testDistCacheDirectory, projectEnvironmentBuilder);
+        // Cache package_aa patch version 1.0.2 and minor version 1.1.0 to central
+        cacheDependencyToCentralRepository(tempResourceDir.resolve("package_aa_1_0_2"));
+        cacheDependencyToCentralRepository(tempResourceDir.resolve("package_aa_1_1_0"));
+
+        Path projectDirPath = tempResourceDir.resolve("package_c_1_0_0_fresh_sticky");
+        ctx.getCurrentXmlTest().addParameter("packagePath", String.valueOf(projectDirPath));
+        ctx.getCurrentXmlTest().addParameter("deleteDependenciesToml", "true");
+
+        // Build package_c with sticky == true.
+        // package_bb's dependency graph records package_aa:1.0.0, but since nothing is locked
+        // in a Dependencies.toml, package_aa must resolve to the latest compatible version.
+        BuildProject buildProject = TestUtils.loadBuildProject(projectEnvironmentBuilder, projectDirPath,
+                BuildOptions.builder().setSticky(true).build());
+        buildProject.save();
+        failIfDiagnosticsExists(buildProject);
+        // Compare Dependencies.toml file
+        // package_aa ---> 1.1.0
+        assertTomlFilesEquals(projectDirPath.resolve(DEPENDENCIES_TOML),
+                projectDirPath.resolve(RESOURCE_DIR_NAME).resolve("Dependencies-0024.toml"));
+    }
+
+    @Test(description = "Fresh package (no Dependencies.toml) built with sticky resolves the exact version " +
+            "of the dependency specified in the Ballerina.toml", dependsOnMethods = "testCase0024")
+    public void testCase0025(ITestContext ctx) throws IOException {
+        // package_c --> package_bb 1.0.0
+        // package_bb --> package_aa 1.0.0
+        // package_aa is pinned to 1.0.2 in the Ballerina.toml of package_c
+        // package_aa versions 1.0.0, 1.0.2 and 1.1.0 and the package_bb bala have been cached
+        // by testCase0024. package_bb must not be re-cached here: recompiling it now would
+        // record package_aa:1.1.0 in its dependency graph and change this scenario.
+        Path projectDirPath = tempResourceDir.resolve("package_c_1_0_0_pinned_dep");
+        ctx.getCurrentXmlTest().addParameter("packagePath", String.valueOf(projectDirPath));
+        ctx.getCurrentXmlTest().addParameter("deleteDependenciesToml", "true");
+
+        // 1. Build package_c with sticky == true
+        BuildProject buildProject = TestUtils.loadBuildProject(projectEnvironmentBuilder, projectDirPath,
+                BuildOptions.builder().setSticky(true).build());
+        buildProject.save();
+        failIfDiagnosticsExists(buildProject);
+        // Compare Dependencies.toml file
+        // package_a ---> 1.0.2 (exact version specified in the Ballerina.toml)
+        assertTomlFilesEquals(projectDirPath.resolve(DEPENDENCIES_TOML),
+                projectDirPath.resolve(RESOURCE_DIR_NAME).resolve("Dependencies-0025-1.toml"));
+
+        // 2. Build package_c again after deleting Dependencies.toml and build file,
+        // and setting sticky == false
+        deleteDependenciesTomlAndBuildFile(projectDirPath);
+        BuildProject buildProject2 = TestUtils.loadBuildProject(projectEnvironmentBuilder, projectDirPath,
+                BuildOptions.builder().setSticky(false).build());
+        buildProject2.save();
+        failIfDiagnosticsExists(buildProject2);
+        // Compare Dependencies.toml file
+        // package_a ---> 1.1.0 (the version in the Ballerina.toml acts only as a minimum)
+        assertTomlFilesEquals(projectDirPath.resolve(DEPENDENCIES_TOML),
+                projectDirPath.resolve(RESOURCE_DIR_NAME).resolve("Dependencies-0025-2.toml"));
     }
 
     @AfterMethod

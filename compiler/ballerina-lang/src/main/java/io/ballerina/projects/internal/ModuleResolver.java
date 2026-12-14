@@ -24,6 +24,7 @@ import io.ballerina.projects.PackageDescriptor;
 import io.ballerina.projects.PackageName;
 import io.ballerina.projects.PackageOrg;
 import io.ballerina.projects.environment.ModuleLoadRequest;
+import io.ballerina.projects.environment.PackageLockingMode;
 import io.ballerina.projects.environment.PackageResolver;
 import io.ballerina.projects.environment.ResolutionOptions;
 import io.ballerina.projects.environment.ResolutionResponse;
@@ -59,7 +60,17 @@ public class ModuleResolver {
         this.moduleNames = moduleNames;
         this.blendedManifest = blendedManifest;
         this.packageResolver = packageResolver;
-        this.resolutionOptions = resolutionOptions;
+        if (PackageLockingMode.HARD.equals(resolutionOptions.packageLockingMode())
+                && blendedManifest.lockedDependencies().isEmpty()) {
+            this.resolutionOptions = ResolutionOptions.builder()
+                    .setOffline(resolutionOptions.offline())
+                    .setDumpGraph(resolutionOptions.dumpGraph())
+                    .setDumpRawGraphs(resolutionOptions.dumpRawGraphs())
+                    .setPackageLockingMode(PackageLockingMode.SOFT)
+                    .build();
+        } else {
+            this.resolutionOptions = resolutionOptions;
+        }
     }
 
     public ImportModuleResponse getImportModuleResponse(ImportModuleRequest importModuleRequest) {
@@ -104,10 +115,10 @@ public class ModuleResolver {
                         moduleLoadRequest.dependencyResolvedType());
             } else {
                 // This block is executed when there are two or more import module declarations requests
-                //  for modules in the same package.
+                // for modules in the same package.
                 // Say package foo contains two modules foo and foo.bar and
-                //  module foo is already added to the pkgContainer,
-                //  and in a new version of package foo there exists module foo.bar
+                // module foo is already added to the pkgContainer,
+                // and in a new version of package foo there exists module foo.bar
                 DirectPackageDependency currentPkgDep = pkgDepOptional.get();
 
                 // Do not override the scope, if the current scope is PackageDependencyScope.DEFAULT,

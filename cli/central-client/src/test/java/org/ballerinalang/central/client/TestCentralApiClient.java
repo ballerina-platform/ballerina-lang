@@ -27,6 +27,7 @@ import okhttp3.Request;
 import okhttp3.RequestBody;
 import okhttp3.Response;
 import okhttp3.ResponseBody;
+import okio.Buffer;
 import org.awaitility.Duration;
 import org.ballerinalang.central.client.exceptions.CentralClientException;
 import org.ballerinalang.central.client.exceptions.NoPackageException;
@@ -39,6 +40,7 @@ import org.ballerinalang.central.client.model.PackageSearchResult;
 import org.ballerinalang.central.client.model.ToolResolutionCentralRequest;
 import org.ballerinalang.central.client.model.ToolResolutionCentralResponse;
 import org.ballerinalang.central.client.model.ToolSearchResult;
+import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 import org.testng.Assert;
@@ -90,7 +92,7 @@ public class TestCentralApiClient extends CentralAPIClient {
     private static final String TEST_BAL_VERSION = "slp5";
     private static final String ANY_PLATFORM = "any";
     private static final String TEST_BALA_NAME = "sf-any.bala";
-    private static final String TEST_TOOL_BALA_NAME = "baz-toolbox-java21-0.1.0.bala";
+    private static final String TEST_TOOL_BALA_NAME = "baz-toolbox-java25-0.1.0.bala";
     private static final String OUTPUT_BALA = "output.bala";
     private static final String WINERY = "winery";
     private static final String ACCESS_TOKEN = "273cc9f6-c333-36ab-aa2q-f08e9513ff5y";
@@ -524,6 +526,69 @@ public class TestCentralApiClient extends CentralAPIClient {
                 .until(() -> buildLog.contains("foo/sf:1.3.5 pushed to central successfully"));
     }
 
+    @Test(description = "Test push package with a Sigstore bundle")
+    public void testPushPackageWithSigstoreBundle() throws IOException, CentralClientException {
+        System.setProperty(CentralClientConstants.ENABLE_OUTPUT_STREAM, "false");
+        Path balaPath = UTILS_TEST_RESOURCES.resolve(TEST_BALA_NAME);
+        Path bundlePath = TMP_DIR.resolve(TEST_BALA_NAME + ".sigstore.json");
+        String bundleContent = "{\"mediaType\": \"application/vnd.dev.sigstore.bundle.v0.3+json\"}";
+        try {
+            Files.writeString(bundlePath, bundleContent);
+            setBallerinaHome();
+
+            MultipartBody pushedBody = pushAndCaptureBody(balaPath, bundlePath);
+            Assert.assertEquals(pushedBody.size(), 2);
+            Assert.assertEquals(String.valueOf(pushedBody.part(0).body().contentType()), APPLICATION_OCTET_STREAM);
+            MultipartBody.Part bundlePart = pushedBody.part(1);
+            Assert.assertEquals(String.valueOf(bundlePart.body().contentType()),
+                    "application/vnd.dev.sigstore.bundle.v0.3+json");
+            Assert.assertEquals(bundlePart.headers().get(CONTENT_DISPOSITION),
+                    "form-data; name=\"sigstore-bundle\"; filename=\"" + TEST_BALA_NAME + ".sigstore.json\"");
+            Buffer bundleBytes = new Buffer();
+            bundlePart.body().writeTo(bundleBytes);
+            Assert.assertEquals(bundleBytes.readUtf8(), bundleContent);
+        } finally {
+            Files.deleteIfExists(bundlePath);
+            System.setProperty(CentralClientConstants.ENABLE_OUTPUT_STREAM, "true");
+        }
+    }
+
+    @Test(description = "Test push package without a Sigstore bundle sends only the bala")
+    public void testPushPackageWithoutSigstoreBundle() throws IOException, CentralClientException {
+        System.setProperty(CentralClientConstants.ENABLE_OUTPUT_STREAM, "false");
+        try {
+            Path balaPath = UTILS_TEST_RESOURCES.resolve(TEST_BALA_NAME);
+            setBallerinaHome();
+
+            MultipartBody pushedBody = pushAndCaptureBody(balaPath, null);
+            Assert.assertEquals(pushedBody.size(), 1);
+            Assert.assertEquals(String.valueOf(pushedBody.part(0).body().contentType()), APPLICATION_OCTET_STREAM);
+        } finally {
+            System.setProperty(CentralClientConstants.ENABLE_OUTPUT_STREAM, "true");
+        }
+    }
+
+    private MultipartBody pushAndCaptureBody(Path balaPath, Path bundlePath)
+            throws IOException, CentralClientException {
+        Request mockRequest = new Request.Builder()
+                .url("https://localhost:9090/registry/packages")
+                .build();
+        Response mockResponse = new Response.Builder()
+                .request(mockRequest)
+                .protocol(Protocol.HTTP_1_1)
+                .code(HttpURLConnection.HTTP_NO_CONTENT)
+                .message("")
+                .build();
+        ArgumentCaptor<Request> requestCaptor = ArgumentCaptor.forClass(Request.class);
+        when(this.remoteCall.execute()).thenReturn(mockResponse);
+        when(this.client.newCall(requestCaptor.capture())).thenReturn(this.remoteCall);
+
+        this.pushPackage(balaPath, "foo", "sf", "1.3.5", ANY_PLATFORM, TEST_BAL_VERSION, bundlePath);
+        RequestBody pushedBody = requestCaptor.getValue().body();
+        Assert.assertTrue(pushedBody instanceof MultipartBody);
+        return (MultipartBody) pushedBody;
+    }
+
     @Test(description = "Test push existing package", expectedExceptions = CentralClientException.class,
             expectedExceptionsMessageRegExp = "package already exists: foo/github:1.8.3_2020r2_any")
     public void testPushExistingPackage() throws IOException, CentralClientException {
@@ -859,7 +924,7 @@ public class TestCentralApiClient extends CentralAPIClient {
     public void testPullTool() throws IOException, CentralClientException {
         Path balaPath = UTILS_TEST_RESOURCES.resolve(TEST_TOOL_BALA_NAME);
         File balaFile = new File(String.valueOf(balaPath));
-        String balaFileName = "attachment; filename=baz-toolbox-java21-0.1.0.bala";
+        String balaFileName = "attachment; filename=baz-toolbox-java25-0.1.0.bala";
 
         try (InputStream ignored = new FileInputStream(balaFile)) {
             Request mockRequest = new Request.Builder()
@@ -869,13 +934,13 @@ public class TestCentralApiClient extends CentralAPIClient {
                     .addHeader(ACCEPT, APPLICATION_OCTET_STREAM)
                     .build();
             String toolBalaUrl = "https://fileserver.dev-central.ballerina.io/2.0/wso2/toolbox/0.1.0/" +
-                    "baz-toolbox-java21-0.1.0.bala";
+                    "baz-toolbox-java25-0.1.0.bala";
             ResponseBody mockResponseBody = ResponseBody.create(MediaType.parse("application/json"), "{\n" +
                     "    \"organization\": \"baz\",\n" +
                     "    \"name\": \"toolbox\",\n" +
                     "    \"version\": \"0.1.0\",\n" +
                     "    \"balaURL\": \"" + toolBalaUrl + "\",\n" +
-                    "    \"platform\": \"java21\",\n" +
+                    "    \"platform\": \"java25\",\n" +
                     "    \"digest\": \"sha-256=623bae28884bbc9cd61eb684acf7921cf43cb1d19ed0e36766bf6a75b0cdb15b\"\n}");
             Response mockResponse = new Response.Builder()
                     .request(mockRequest)
@@ -909,7 +974,7 @@ public class TestCentralApiClient extends CentralAPIClient {
             System.setProperty(CentralClientConstants.ENABLE_OUTPUT_STREAM, "true");
             this.pullTool("sample_tool", "0.1.0", TMP_DIR, ANY_PLATFORM, TEST_BAL_VERSION, false);
 
-            Path balaDir = TMP_DIR.resolve("baz").resolve("toolbox").resolve("0.1.0").resolve("java21");
+            Path balaDir = TMP_DIR.resolve("baz").resolve("toolbox").resolve("0.1.0").resolve("java25");
             Assert.assertTrue(balaDir.toFile().exists());
             Assert.assertTrue(balaDir.resolve("bala.json").toFile().exists());
             Assert.assertTrue(balaDir.resolve("modules").toFile().exists());
@@ -1059,7 +1124,7 @@ public class TestCentralApiClient extends CentralAPIClient {
         String retryOutput = "* Retrying to pull the tool: foosf:1.3.5 due to: error" +
                 ": Connection reset. Retry attempt: ";
         String responseBody = "{\"id\":14069, \"organization\":\"foo\", \"name\":\"sf\", \"version\":\"1.3.5\", " +
-                "\"platform\":\"java21\", \"balaURL\":\"" + this.balaUrl + "\", " +
+                "\"platform\":\"java25\", \"balaURL\":\"" + this.balaUrl + "\", " +
                 "\"digest\":\"sha-256=47e043c80d516234b1e6bd93140f126c9d9e79b5c7c0600cc6316d12504c2cf4\"}";
         Path balaPath = UTILS_TEST_RESOURCES.resolve(TEST_BALA_NAME);
         File balaFile = new File(String.valueOf(balaPath));
@@ -1126,7 +1191,7 @@ public class TestCentralApiClient extends CentralAPIClient {
         String retryOutput = "* Retrying to pull the tool: foosf:1.3.5 due to: error" +
                 ": Connection reset. Retry attempt: ";
         String responseBody = "{\"id\":14069, \"organization\":\"foo\", \"name\":\"sf\", \"version\":\"1.3.5\", " +
-                "\"platform\":\"java21\", \"balaURL\":\"" + this.balaUrl + "\", " +
+                "\"platform\":\"java25\", \"balaURL\":\"" + this.balaUrl + "\", " +
                 "\"digest\":\"sha-256=47e043c80d516234b1e6bd93140f126c9d9e79b5c7c0600cc6316d12504c2cf4\"}";
         Path balaPath = UTILS_TEST_RESOURCES.resolve(TEST_BALA_NAME);
         File balaFile = new File(String.valueOf(balaPath));

@@ -39,6 +39,7 @@ import java.util.ServiceLoader;
 import java.util.function.Function;
 
 import static org.ballerinalang.compiler.CompilerOptionName.EXPERIMENTAL;
+import static org.ballerinalang.compiler.CompilerOptionName.EXPORT_ENDPOINTS;
 
 /**
  * Compilation at package level by resolving all the dependencies.
@@ -80,6 +81,7 @@ public class PackageCompilation {
     private void setCompilerOptions(CompilationOptions compilationOptions) {
         CompilerOptions options = CompilerOptions.getInstance(compilerContext);
         options.put(EXPERIMENTAL, Boolean.toString(compilationOptions.experimental()));
+        options.put(EXPORT_ENDPOINTS, Boolean.toString(compilationOptions.exportEndpoints()));
     }
 
     static PackageCompilation from(PackageContext rootPackageContext, CompilationOptions compilationOptions) {
@@ -200,11 +202,14 @@ public class PackageCompilation {
             for (ModuleContext moduleContext : packageResolution.topologicallySortedModuleList()) {
                 moduleContext.compile(compilerContext);
                 for (Diagnostic diagnostic : moduleContext.diagnostics()) {
-                    if (!ProjectKind.BALA_PROJECT.equals(moduleContext.project().kind()) ||
-                            (diagnostic.diagnosticInfo().severity() == DiagnosticSeverity.ERROR)) {
-                        diagnostics.add(new PackageDiagnostic(diagnostic, moduleContext.descriptor(),
-                                moduleContext.project()));
+                    if (ProjectKind.BALA_PROJECT.equals(moduleContext.project().kind()) &&
+                            (diagnostic.diagnosticInfo().severity() != DiagnosticSeverity.ERROR)) {
+                        continue;
                     }
+                    boolean isWorkspaceDep = !packageResolution.dependencyGraph().getRoot().packageInstance()
+                            .descriptor().equals(moduleContext.project().currentPackage().descriptor());
+                    diagnostics.add(new PackageDiagnostic(diagnostic, moduleContext.descriptor(),
+                            moduleContext.project(), isWorkspaceDep));
                 }
             }
         }

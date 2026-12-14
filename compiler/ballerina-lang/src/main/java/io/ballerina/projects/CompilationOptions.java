@@ -17,6 +17,8 @@
  */
 package io.ballerina.projects;
 
+import io.ballerina.projects.environment.PackageLockingMode;
+
 /**
  * The class {@code CompilationOptions} holds various Ballerina compilation options.
  *
@@ -37,19 +39,21 @@ public class CompilationOptions {
     Boolean withCodeModifiers;
     Boolean configSchemaGen;
     Boolean exportOpenAPI;
+    Boolean exportEndpoints;
     Boolean exportComponentModel;
     Boolean disableSyntaxTree;
     Boolean remoteManagement;
     Boolean optimizeDependencyCompilation;
-    String lockingMode;
+    PackageLockingMode lockingMode;
 
     CompilationOptions(Boolean offlineBuild, Boolean experimental,
                        Boolean observabilityIncluded, Boolean dumpBir, Boolean dumpBirFile,
                        String cloud, Boolean listConflictedClasses, Boolean sticky,
                        Boolean dumpGraph, Boolean dumpRawGraphs, Boolean withCodeGenerators,
                        Boolean withCodeModifiers, Boolean configSchemaGen, Boolean exportOpenAPI,
-                       Boolean exportComponentModel, Boolean disableSyntaxTree,
-                       Boolean remoteManagement, Boolean optimizeDependencyCompilation, String lockingMode) {
+                       Boolean exportEndpoints, Boolean exportComponentModel,
+                       Boolean disableSyntaxTree, Boolean remoteManagement,
+                       Boolean optimizeDependencyCompilation, PackageLockingMode lockingMode) {
         this.offlineBuild = offlineBuild;
         this.experimental = experimental;
         this.observabilityIncluded = observabilityIncluded;
@@ -64,6 +68,7 @@ public class CompilationOptions {
         this.withCodeModifiers = withCodeModifiers;
         this.configSchemaGen = configSchemaGen;
         this.exportOpenAPI = exportOpenAPI;
+        this.exportEndpoints = exportEndpoints;
         this.exportComponentModel = exportComponentModel;
         this.disableSyntaxTree = disableSyntaxTree;
         this.remoteManagement = remoteManagement;
@@ -75,6 +80,7 @@ public class CompilationOptions {
         return toBooleanDefaultIfNull(this.offlineBuild);
     }
 
+    // TODO: remove this after removing the sticky option
     boolean sticky() {
         return toBooleanDefaultIfNull(this.sticky);
     }
@@ -127,6 +133,10 @@ public class CompilationOptions {
         return toBooleanDefaultIfNull(this.exportOpenAPI);
     }
 
+    public boolean exportEndpoints() {
+        return toBooleanDefaultIfNull(this.exportEndpoints);
+    }
+
     public boolean exportComponentModel() {
         return toBooleanDefaultIfNull(this.exportComponentModel);
     }
@@ -139,8 +149,8 @@ public class CompilationOptions {
         return toBooleanDefaultIfNull(this.optimizeDependencyCompilation);
     }
 
-    public String lockingMode() {
-        return toStringDefaultIfNull(this.lockingMode);
+    PackageLockingMode lockingMode() {
+        return this.lockingMode;
     }
 
     /**
@@ -221,6 +231,11 @@ public class CompilationOptions {
         } else {
             compilationOptionsBuilder.setExportOpenAPI(this.exportOpenAPI);
         }
+        if (theirOptions.exportEndpoints != null) {
+            compilationOptionsBuilder.setExportEndpoints(theirOptions.exportEndpoints);
+        } else {
+            compilationOptionsBuilder.setExportEndpoints(this.exportEndpoints);
+        }
         if (theirOptions.exportComponentModel != null) {
             compilationOptionsBuilder.setExportComponentModel(theirOptions.exportComponentModel);
         } else {
@@ -238,6 +253,9 @@ public class CompilationOptions {
         }
         if (theirOptions.lockingMode != null) {
             compilationOptionsBuilder.setLockingMode(theirOptions.lockingMode);
+        } else if (compilationOptionsBuilder.sticky != null && compilationOptionsBuilder.sticky) {
+            // If sticky is true, set locking mode to HARD unless theirOptions has a locking mode
+            compilationOptionsBuilder.setLockingMode(PackageLockingMode.HARD);
         } else {
             compilationOptionsBuilder.setLockingMode(this.lockingMode);
         }
@@ -286,12 +304,13 @@ public class CompilationOptions {
         private Boolean withCodeModifiers;
         private Boolean configSchemaGen;
         private Boolean exportOpenAPI;
+        private Boolean exportEndpoints;
         private Boolean exportComponentModel;
         private Boolean disableSyntaxTree;
         private Boolean remoteManagement;
         private Boolean optimizeDependencyCompilation;
         // TODO: remove this after fixing https://github.com/ballerina-platform/ballerina-library/issues/7755
-        private String lockingMode;
+        private PackageLockingMode lockingMode;
 
         public CompilationOptionsBuilder setOffline(Boolean value) {
             offline = value;
@@ -368,6 +387,11 @@ public class CompilationOptions {
             return this;
         }
 
+        CompilationOptionsBuilder setExportEndpoints(Boolean value) {
+            exportEndpoints = value;
+            return this;
+        }
+
         CompilationOptionsBuilder setExportComponentModel(Boolean value) {
             exportComponentModel = value;
             return this;
@@ -383,7 +407,7 @@ public class CompilationOptions {
             return this;
         }
 
-        public CompilationOptionsBuilder setLockingMode(String value) {
+        public CompilationOptionsBuilder setLockingMode(PackageLockingMode value) {
             lockingMode = value;
             return this;
         }
@@ -392,7 +416,7 @@ public class CompilationOptions {
             return new CompilationOptions(offline, experimental, observabilityIncluded, dumpBir,
                     dumpBirFile, cloud, listConflictedClasses, sticky, dumpGraph, dumpRawGraph,
                     withCodeGenerators, withCodeModifiers, configSchemaGen, exportOpenAPI,
-                    exportComponentModel, disableSyntaxTree, remoteManagement,
+                    exportEndpoints, exportComponentModel, disableSyntaxTree, remoteManagement,
                     optimizeDependencyCompilation, lockingMode);
         }
     }

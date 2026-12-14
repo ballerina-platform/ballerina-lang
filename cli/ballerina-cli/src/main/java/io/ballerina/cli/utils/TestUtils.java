@@ -162,6 +162,7 @@ public final class TestUtils {
             projectName = project.currentPackage().packageName().toString();
         }
         packageTestResult.setProjectName(projectName);
+        packageTestResult.finalizeTestResults(project.buildOptions().codeCoverage());
     }
 
     /**
@@ -173,6 +174,20 @@ public final class TestUtils {
         return Path.of(System.getProperty(BALLERINA_HOME)).resolve(BALLERINA_HOME_LIB).
                 resolve(TesterinaConstants.TOOLS_DIR_NAME).resolve(TesterinaConstants.COVERAGE_DIR).
                 resolve(REPORT_ZIP_NAME);
+    }
+
+    /**
+     * Get the directory a test-running child process should use as its working directory. A single-file
+     * project's source root is the .bal file itself rather than a directory, so it cannot be used directly
+     * as a process working directory; its parent directory is used instead.
+     *
+     * @param currentPackage the package under test
+     * @return the directory to use as the child process's working directory
+     */
+    public static Path getTestProcessWorkingDirectory(Package currentPackage) {
+        Project project = currentPackage.project();
+        Path sourceRoot = project.sourceRoot();
+        return project.kind() == ProjectKind.SINGLE_FILE_PROJECT ? sourceRoot.getParent() : sourceRoot;
     }
 
     /**
@@ -335,6 +350,7 @@ public final class TestUtils {
             cmdArgs.add("-XX:HeapDumpPath=" + userDir);
         }
 
+        cmdArgs.add("--enable-native-access=ALL-UNNAMED");
         return cmdArgs;
     }
 

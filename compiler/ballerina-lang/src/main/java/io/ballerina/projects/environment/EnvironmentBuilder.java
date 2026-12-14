@@ -90,11 +90,16 @@ public class EnvironmentBuilder {
         // Creating a Ballerina user home instance
         BallerinaUserHome ballerinaUserHome = getBallerinaUserHome(environment);
         PackageRepository ballerinaCentralRepo = ballerinaUserHome.remotePackageRepository();
+        if (ballerinaCentralRepo == null) {
+            ballerinaCentralRepo = ballerinaUserHome.centralProxyMavenRepository();
+        }
         environment.addService(LocalPackageRepository.class, ballerinaUserHome.localPackageRepository());
         environment.addService(CustomPkgRepositoryContainer.class, ballerinaUserHome.customPkgRepositoryContainer());
 
         Map<String, PackageRepository> customRepositories = ballerinaUserHome.customRepositories().entrySet().stream()
                 .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+        customRepositories.putAll(ballerinaUserHome.customFSRepositories().entrySet().stream()
+                .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue)));
 
         WorkspaceRepository workspaceRepository = null;
         if (this.workspaceProject != null) {

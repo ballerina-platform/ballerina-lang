@@ -20,31 +20,34 @@ package io.ballerina.cli.cmd;
 
 import io.ballerina.cli.BLauncherCmd;
 import io.ballerina.cli.TaskExecutor;
+import io.ballerina.cli.task.CacheArtifactsTask;
 import io.ballerina.cli.task.CleanTargetDirTask;
 import io.ballerina.cli.task.CompileTask;
 import io.ballerina.cli.task.CreateExecutableTask;
 import io.ballerina.cli.task.CreateFingerprintTask;
 import io.ballerina.cli.task.DumpBuildTimeTask;
 import io.ballerina.cli.task.ResolveMavenDependenciesTask;
-import io.ballerina.cli.task.ResolveWorkspaceDependenciesTask;
+import io.ballerina.cli.task.RestoreCachedArtifactsTask;
 import io.ballerina.cli.task.RunBuildToolsTask;
 import io.ballerina.cli.task.RunExecutableTask;
 import io.ballerina.cli.utils.BuildTime;
 import io.ballerina.cli.utils.ProjectWatcher;
 import io.ballerina.projects.BuildOptions;
 import io.ballerina.projects.DependencyGraph;
+import io.ballerina.projects.DiagnosticResult;
 import io.ballerina.projects.Project;
 import io.ballerina.projects.ProjectException;
 import io.ballerina.projects.ProjectKind;
-import io.ballerina.projects.WorkspaceResolution;
+import io.ballerina.projects.ProjectLoadResult;
 import io.ballerina.projects.directory.BuildProject;
 import io.ballerina.projects.directory.ProjectLoader;
 import io.ballerina.projects.directory.WorkspaceProject;
-import io.ballerina.projects.environment.ResolutionOptions;
+import io.ballerina.projects.environment.PackageLockingMode;
 import io.ballerina.projects.internal.model.BuildJson;
 import io.ballerina.projects.internal.model.Target;
 import io.ballerina.projects.util.ProjectConstants;
 import io.ballerina.projects.util.ProjectUtils;
+import io.ballerina.tools.diagnostics.Diagnostic;
 import org.wso2.ballerinalang.util.RepoUtils;
 import picocli.CommandLine;
 
@@ -56,7 +59,10 @@ import java.nio.file.Path;
 import java.nio.file.PathMatcher;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -147,8 +153,8 @@ public class RunCommand implements BLauncherCmd {
     private Boolean optimizeDependencyCompilation;
 
     @CommandLine.Option(names = "--locking-mode", hidden = true,
-            description = "allow passing the package locking mode.")
-    private String lockingMode;
+            description = "allow passing the package locking mode.", converter = PackageLockingModeConverter.class)
+    private PackageLockingMode lockingMode;
 
     private static final String runCmd =
             """
@@ -192,6 +198,7 @@ public class RunCommand implements BLauncherCmd {
     @Override
     public void execute() {
         long start = 0;
+        int exitCode = 0;
         if (this.helpFlag) {
             String commandUsageInfo = BLauncherCmd.getCommandUsageInfo(RUN_COMMAND);
             this.errStream.println(commandUsageInfo);
@@ -248,27 +255,18 @@ public class RunCommand implements BLauncherCmd {
         // load project
         BuildOptions buildOptions = constructBuildOptions();
         Path absProjectPath = this.projectPath.toAbsolutePath().normalize();
+        DiagnosticResult diagnosticResult;
         try {
             if (buildOptions.dumpBuildTime()) {
                 start = System.currentTimeMillis();
                 BuildTime.getInstance().timestamp = start;
             }
-            project = ProjectLoader.load(projectPath, buildOptions).project();
-            if (project.kind().equals(ProjectKind.WORKSPACE_PROJECT)) {
-                WorkspaceProject workspaceProject = (WorkspaceProject) project;
-                WorkspaceResolution workspaceResolution = workspaceProject.getResolution(
-                        ResolutionOptions.builder().setOffline(true).build());
-                List<BuildProject> topologicallySortedList = workspaceResolution.dependencyGraph()
-                        .toTopologicallySortedList();
-                BuildProject buildProject = topologicallySortedList.get(topologicallySortedList.size() - 1);
-                Path relativePath = Paths.get(System.getProperty("user.dir")).relativize(buildProject.sourceRoot());
-                if (project.sourceRoot().equals(absProjectPath)) {
-                    CommandUtil.printError(this.errStream, "'bal run' command is not supported for workspaces. " +
-                            "Please specify a package to run. \nExample:\n\tbal run " + relativePath, runCmd, false);
-                    CommandUtil.exitError(this.exitWhenFinish);
-                    return;
-                }
+            ProjectLoadResult loadResult = ProjectLoader.load(projectPath, buildOptions);
+            diagnosticResult = loadResult.diagnostics();
+            if (diagnosticResult.hasErrors()) {
+                exitCode = 1;
             }
+            project = loadResult.project();
             if (buildOptions.dumpBuildTime()) {
                 BuildTime.getInstance().projectLoadDuration = System.currentTimeMillis() - start;
             }
@@ -280,62 +278,153 @@ public class RunCommand implements BLauncherCmd {
 
         Target target;
         try {
-            if (project.kind().equals(ProjectKind.BUILD_PROJECT)) {
-                target = new Target(project.targetDir());
-            } else {
+            if (project.kind().equals(ProjectKind.SINGLE_FILE_PROJECT)) {
                 target = new Target(Files.createTempDirectory("ballerina-cache" + System.nanoTime()));
                 target.setOutputPath(target.getBinPath());
+            }
+            if (project.kind() == ProjectKind.WORKSPACE_PROJECT) {
+                diagnosticResult.diagnostics().forEach(diagnostic -> this.errStream.println(diagnostic.toString()));
+                WorkspaceProject workspaceProject = (WorkspaceProject) project;
+
+                // Initial silent resolution to find the target project and its dependencies
+                DependencyGraph<BuildProject> initialGraph = CommandUtil.resolveWorkspaceDependencies(
+                        workspaceProject);
+                List<BuildProject> initialSortedList = new ArrayList<>(
+                        initialGraph.toTopologicallySortedList());
+
+                Optional<BuildProject> targetProjectOpt = initialGraph.getNodes().stream()
+                        .filter(node -> node.sourceRoot().equals(absProjectPath)).findFirst();
+                if (targetProjectOpt.isEmpty()) {
+                    throw createLauncherException("no package found at the specified path: " + absProjectPath);
+                }
+                Path relativePath = Paths.get(System.getProperty("user.dir")).relativize(
+                        targetProjectOpt.get().sourceRoot());
+                if (project.sourceRoot().equals(absProjectPath)) {
+                    CommandUtil.printError(this.errStream, "'bal run' command is not supported for workspaces. " +
+                            "Please specify a package to run. \nExample:\n\tbal run " + relativePath, runCmd, false);
+                    CommandUtil.exitError(this.exitWhenFinish);
+                    return;
+                }
+
+                Collection<BuildProject> initialDependencies = initialGraph.getAllDependencies(
+                        targetProjectOpt.orElseThrow());
+                initialSortedList.removeIf(prj -> !initialDependencies.contains(prj)
+                        && prj != targetProjectOpt.get());
+
+                // Phase 1: Execute build tools for filtered projects
+                boolean hasAnyTools = initialSortedList.stream()
+                        .anyMatch(p -> !p.currentPackage().manifest().tools().isEmpty());
+                if (hasAnyTools) {
+                    this.outStream.println("Executing Build Tools");
+                }
+                Map<Path, List<Diagnostic>> buildToolDiagnosticsMap = new HashMap<>();
+                for (BuildProject buildProject : initialSortedList) {
+                    boolean rebuildNeeded = isRebuildNeeded(buildProject, true);
+                    List<Diagnostic> diagnostics = executeBuildToolsTaskForWorkspaces(buildProject, rebuildNeeded);
+                    buildToolDiagnosticsMap.put(buildProject.sourceRoot(), diagnostics);
+                }
+
+                // Re-resolve workspace dependencies (after build tools, so generated code is visible)
+                DependencyGraph<BuildProject> resolvedGraph = CommandUtil.resolveWorkspaceDependencies(
+                        workspaceProject, this.outStream);
+                List<BuildProject> topologicallySortedList = new ArrayList<>(
+                        resolvedGraph.toTopologicallySortedList());
+
+                // Re-filter with updated graph
+                Optional<BuildProject> resolvedTargetOpt = resolvedGraph.getNodes().stream()
+                        .filter(node -> node.sourceRoot().equals(absProjectPath)).findFirst();
+                Collection<BuildProject> resolvedDependencies = resolvedGraph.getAllDependencies(
+                        resolvedTargetOpt.orElseThrow());
+                topologicallySortedList.removeIf(prj -> !resolvedDependencies.contains(prj)
+                        && prj != resolvedTargetOpt.get());
+
+                // Phase 2: Execute remaining tasks in topological order
+                Map<BuildProject, Boolean> rebuildCache = new HashMap<>();
+                for (BuildProject buildProject : topologicallySortedList) {
+                    boolean skipExecution = buildProject != resolvedTargetOpt.get();
+                    boolean isRebuildNeeded = isRebuildNeeded(buildProject, skipExecution);
+                    rebuildCache.put(buildProject, isRebuildNeeded);
+                    if (!isRebuildNeeded) {
+                        for (BuildProject dependency : resolvedGraph.getDirectDependencies(buildProject)) {
+                            isRebuildNeeded = rebuildCache.get(dependency);
+                            if (isRebuildNeeded) {
+                                rebuildCache.put(buildProject, true);
+                                break;
+                            }
+                        }
+                    }
+                    List<Diagnostic> buildToolDiags = buildToolDiagnosticsMap.getOrDefault(
+                            buildProject.sourceRoot(), new ArrayList<>());
+                    executeRemainingTasks(args, buildProject, skipExecution, isRebuildNeeded, buildToolDiags);
+                }
+            } else {
+                executeTasks(args, project, false, isRebuildNeeded(project, false));
             }
         } catch (IOException e) {
             throw createLauncherException("unable to resolve the target path:" + e.getMessage());
         } catch (ProjectException e) {
             throw createLauncherException("unable to create the executable:" + e.getMessage());
         }
-
-        if (project.kind() == ProjectKind.WORKSPACE_PROJECT) {
-            WorkspaceProject workspaceProject = (WorkspaceProject) project;
-            DependencyGraph<BuildProject> projectDependencyGraph = resolveWorkspaceDependencies(workspaceProject);
-            // If the project path is not the workspace root, filter the topologically sorted list to include only
-            // the projects that are dependencies of the project at the specified path.
-            Optional<BuildProject> buildProjectOptional = projectDependencyGraph.getNodes().stream().filter(node ->
-                    node.sourceRoot().equals(absProjectPath)).findFirst();
-            if (buildProjectOptional.isEmpty()) {
-                throw createLauncherException("no package found at the specified path: " + absProjectPath);
-            }
-            executeTasks(false, target, args, buildProjectOptional.get());
-
-        } else {
-            executeTasks(project.kind().equals(ProjectKind.SINGLE_FILE_PROJECT), target, args, project);
+        if (this.exitWhenFinish) {
+            Runtime.getRuntime().exit(exitCode);
         }
     }
 
-    private DependencyGraph<BuildProject> resolveWorkspaceDependencies(WorkspaceProject workspaceProject) {
-        TaskExecutor taskExecutor = new TaskExecutor.TaskBuilder()
-                .addTask(new ResolveWorkspaceDependenciesTask(outStream))
-                .build();
-        taskExecutor.executeTasks(workspaceProject);
-        return workspaceProject.getResolution().dependencyGraph();
-    }
+    private void executeTasks(String[] args, Project project, boolean skipExecution, boolean rebuildNeeded)
+            throws IOException {
+        boolean isSingleFile = project.kind().equals(ProjectKind.SINGLE_FILE_PROJECT);
+        Target target = new Target(project.targetDir());
+        List<Diagnostic> buildToolDiagnostics = new ArrayList<>();
 
-    private void executeTasks(boolean isSingleFileBuild, Target target, String[] args, Project project) {
-        boolean rebuildStatus = isRebuildNeeded(project, false);
         TaskExecutor taskExecutor = new TaskExecutor.TaskBuilder()
                 // clean target dir for projects
-                .addTask(new CleanTargetDirTask(), isSingleFileBuild)
-                .addTask(new RestoreCachedArtifactsTask(), rebuildStatus)
+                .addTask(new CleanTargetDirTask(), isSingleFile || !rebuildNeeded)
+                .addTask(new RestoreCachedArtifactsTask(), rebuildNeeded)
                 // Run build tools
-                .addTask(new RunBuildToolsTask(outStream, !rebuildStatus), isSingleFileBuild)
+                .addTask(new RunBuildToolsTask(outStream, !rebuildNeeded, buildToolDiagnostics), isSingleFile)
                 // resolve maven dependencies in Ballerina.toml
-                .addTask(new ResolveMavenDependenciesTask(outStream, !rebuildStatus))
+                .addTask(new ResolveMavenDependenciesTask(outStream, !rebuildNeeded))
                 // compile the modules
-                .addTask(new CompileTask(outStream, errStream, false, false, !rebuildStatus))
-                .addTask(new CreateExecutableTask(outStream, null, target, true, !rebuildStatus))
-                .addTask(new CacheArtifactsTask(RUN_COMMAND), !rebuildStatus || isSingleFileBuild)
-                .addTask(new CreateFingerprintTask(false, false), !rebuildStatus || isSingleFileBuild)
-                .addTask(runExecutableTask = new RunExecutableTask(args, outStream, errStream, target))
+                .addTask(new CompileTask(outStream, errStream, false, false,
+                        !rebuildNeeded, buildToolDiagnostics))
+                .addTask(new CreateExecutableTask(outStream, null, target, true, !rebuildNeeded),
+                        skipExecution)
+                .addTask(new CacheArtifactsTask(RUN_COMMAND), !rebuildNeeded || isSingleFile)
+                .addTask(new CreateFingerprintTask(false, skipExecution), !rebuildNeeded || isSingleFile)
+                .addTask(runExecutableTask = new RunExecutableTask(args, outStream, errStream, target), skipExecution)
                 .addTask(new DumpBuildTimeTask(outStream), !project.buildOptions().dumpBuildTime())
                 .build();
         taskExecutor.executeTasks(project);
+    }
+
+    private List<Diagnostic> executeBuildToolsTaskForWorkspaces(BuildProject buildProject, boolean rebuildNeeded) {
+        List<Diagnostic> buildToolDiagnostics = new ArrayList<>();
+        TaskExecutor taskExecutor = new TaskExecutor.TaskBuilder()
+                .addTask(new CleanTargetDirTask(), !rebuildNeeded)
+                .addTask(new RestoreCachedArtifactsTask(true), rebuildNeeded)
+                .addTask(new RunBuildToolsTask(outStream, !rebuildNeeded, buildToolDiagnostics, true))
+                .build();
+        taskExecutor.executeTasks(buildProject);
+        return buildToolDiagnostics;
+    }
+
+    private void executeRemainingTasks(String[] args, BuildProject buildProject, boolean skipExecution,
+                                       boolean rebuildNeeded, List<Diagnostic> buildToolDiagnostics)
+            throws IOException {
+        Target target = new Target(buildProject.targetDir());
+        TaskExecutor taskExecutor = new TaskExecutor.TaskBuilder()
+                .addTask(new ResolveMavenDependenciesTask(outStream, !rebuildNeeded))
+                .addTask(new CompileTask(outStream, errStream, false, false,
+                        !rebuildNeeded, buildToolDiagnostics))
+                .addTask(new CreateExecutableTask(outStream, null, target, true, !rebuildNeeded),
+                        skipExecution)
+                .addTask(new CacheArtifactsTask(RUN_COMMAND), !rebuildNeeded)
+                .addTask(new CreateFingerprintTask(false, skipExecution), !rebuildNeeded)
+                .addTask(runExecutableTask = new RunExecutableTask(args, outStream, errStream, target),
+                        skipExecution)
+                .addTask(new DumpBuildTimeTask(outStream), !buildProject.buildOptions().dumpBuildTime())
+                .build();
+        taskExecutor.executeTasks(buildProject);
     }
 
     private boolean isRebuildNeeded(Project project, boolean skipExecutable) {
@@ -413,7 +502,6 @@ public class RunCommand implements BLauncherCmd {
 
     private BuildOptions constructBuildOptions() {
         BuildOptions.BuildOptionsBuilder buildOptionsBuilder = BuildOptions.builder();
-
         buildOptionsBuilder
                 .setCodeCoverage(false)
                 .setExperimental(experimentalFlag)

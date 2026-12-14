@@ -2,37 +2,49 @@ package io.ballerina.cli.cmd;
 
 import io.ballerina.cli.BLauncherCmd;
 import io.ballerina.cli.TaskExecutor;
+import io.ballerina.cli.launcher.BLauncherException;
 import io.ballerina.cli.task.CleanTargetDirTask;
 import io.ballerina.cli.task.CompileTask;
 import io.ballerina.cli.task.CreateBalaTask;
 import io.ballerina.cli.task.DumpBuildTimeTask;
 import io.ballerina.cli.task.ResolveMavenDependenciesTask;
-import io.ballerina.cli.task.ResolveWorkspaceDependenciesTask;
 import io.ballerina.cli.task.RunBuildToolsTask;
 import io.ballerina.cli.utils.BuildTime;
 import io.ballerina.cli.utils.FileUtils;
 import io.ballerina.projects.BuildOptions;
 import io.ballerina.projects.DependencyGraph;
+import io.ballerina.projects.DiagnosticResult;
+import io.ballerina.projects.PackageDescriptor;
 import io.ballerina.projects.Project;
 import io.ballerina.projects.ProjectException;
 import io.ballerina.projects.ProjectKind;
+import io.ballerina.projects.ProjectLoadResult;
+import io.ballerina.projects.ResolvedPackageDependency;
 import io.ballerina.projects.directory.BuildProject;
 import io.ballerina.projects.directory.ProjectLoader;
 import io.ballerina.projects.directory.WorkspaceProject;
+import io.ballerina.projects.environment.PackageLockingMode;
 import io.ballerina.projects.internal.ProjectDiagnosticErrorCode;
 import io.ballerina.projects.util.ProjectConstants;
 import io.ballerina.projects.util.ProjectPaths;
 import io.ballerina.projects.util.ProjectUtils;
+import io.ballerina.projects.util.TomlUtil;
 import io.ballerina.toml.semantic.TomlType;
 import io.ballerina.toml.semantic.ast.TomlTableNode;
+import io.ballerina.toml.semantic.ast.TopLevelNode;
 import io.ballerina.tools.diagnostics.Diagnostic;
 import org.wso2.ballerinalang.util.RepoUtils;
 import picocli.CommandLine;
 
+import java.io.IOException;
 import java.io.PrintStream;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static io.ballerina.cli.cmd.Constants.PACK_COMMAND;
@@ -105,8 +117,17 @@ public class PackCommand implements BLauncherCmd {
     private Boolean optimizeDependencyCompilation;
 
     @CommandLine.Option(names = "--locking-mode", hidden = true,
-            description = "allow passing the package locking mode.")
-    private String lockingMode;
+            description = "allow passing the package locking mode.", converter = PackageLockingModeConverter.class)
+    private PackageLockingMode lockingMode;
+
+    @CommandLine.Option(names = "--repair-on-failure", hidden = true,
+            description = "If the workspace build fails due to dependency version conflicts, " +
+                          "retry the build with soft locking mode. Ignored for standalone packages.")
+    private Boolean repairOnFailure;
+
+    @CommandLine.Option(names = "--skip-sbom", hidden = true,
+            description = "skip SBOM generation and pack the bala without it")
+    private Boolean skipSbom;
 
     public PackCommand() {
         this.projectPath = Path.of(System.getProperty(ProjectConstants.USER_DIR));
@@ -150,6 +171,7 @@ public class PackCommand implements BLauncherCmd {
 
     @Override
     public void execute() {
+        int exitCode = 0;
         long start = 0;
 
         if (this.helpFlag) {
@@ -161,6 +183,7 @@ public class PackCommand implements BLauncherCmd {
         Project project;
         Path absProjectPath = this.projectPath.toAbsolutePath().normalize();
         BuildOptions buildOptions = constructBuildOptions();
+        DiagnosticResult diagnosticResult;
 
         // Throw an error if its a single file
         if (FileUtils.hasExtension(this.projectPath)) {
@@ -178,7 +201,12 @@ public class PackCommand implements BLauncherCmd {
                 throw new ProjectException("invalid package path: " + absProjectPath +
                         ". Please provide a valid Ballerina package or a workspace.");
             }
-            project = ProjectLoader.load(projectPath, buildOptions).project();
+            ProjectLoadResult loadResult = ProjectLoader.load(projectPath, buildOptions);
+            diagnosticResult = loadResult.diagnostics();
+            if (diagnosticResult.hasErrors()) {
+                exitCode = 1;
+            }
+            project = loadResult.project();
             if (buildOptions.dumpBuildTime()) {
                 BuildTime.getInstance().projectLoadDuration = System.currentTimeMillis() - start;
             }
@@ -259,18 +287,12 @@ public class PackCommand implements BLauncherCmd {
         RepoUtils.readSettings();
 
         if (project.kind() == ProjectKind.WORKSPACE_PROJECT) {
+            diagnosticResult.diagnostics().forEach(diagnostic -> this.errStream.println(diagnostic.toString()));
             WorkspaceProject workspaceProject = (WorkspaceProject) project;
-            DependencyGraph<BuildProject> projectDependencyGraph = resolveWorkspaceDependencies(workspaceProject);
-            if (!project.sourceRoot().equals(absProjectPath)) {
-                // If the project path is not the workspace root, filter the topologically sorted list to include only
-                // the projects that are dependencies of the project at the specified path.
-                Optional<BuildProject> buildProjectOptional = projectDependencyGraph.getNodes().stream()
-                        .filter(node -> node.sourceRoot().equals(absProjectPath)).findFirst();
-                executeTasks(buildProjectOptional.orElseThrow());
+            if (workspaceProject.sourceRoot().equals(absProjectPath)) {
+                executeWorkspaceFromRoot(workspaceProject, buildOptions);
             } else {
-                for (BuildProject buildProject : projectDependencyGraph.toTopologicallySortedList()) {
-                    executeTasks(buildProject);
-                }
+                executeWorkspaceFromProjectPath(workspaceProject, absProjectPath, buildOptions);
             }
         } else {
             // Check package files are modified after last build
@@ -282,28 +304,217 @@ public class PackCommand implements BLauncherCmd {
         }
 
         if (this.exitWhenFinish) {
-            Runtime.getRuntime().exit(0);
+            Runtime.getRuntime().exit(exitCode);
         }
     }
 
     private void executeTasks(Project project) {
+        List<Diagnostic> buildToolDiagnostics = new ArrayList<>();
         TaskExecutor taskExecutor = new TaskExecutor.TaskBuilder()
                 .addTask(new CleanTargetDirTask())
-                .addTask(new RunBuildToolsTask(outStream))
+                .addTask(new RunBuildToolsTask(outStream, false, buildToolDiagnostics))
                 .addTask(new ResolveMavenDependenciesTask(outStream))
-                .addTask(new CompileTask(outStream, errStream, true, false))
+                .addTask(new CompileTask(outStream, errStream, true, false, false, buildToolDiagnostics))
                 .addTask(new CreateBalaTask(outStream))
                 .addTask(new DumpBuildTimeTask(outStream), !project.buildOptions().dumpBuildTime())
                 .build();
         taskExecutor.executeTasks(project);
     }
 
-    private DependencyGraph<BuildProject> resolveWorkspaceDependencies(WorkspaceProject workspaceProject) {
-        TaskExecutor taskExecutor = new TaskExecutor.TaskBuilder()
-                .addTask(new ResolveWorkspaceDependenciesTask(outStream))
+    private void executeWorkspaceFromRoot(WorkspaceProject workspaceProject, BuildOptions buildOptions) {
+        executeWorkspaceFromRoot(workspaceProject, buildOptions, false);
+    }
+
+    private void executeWorkspaceFromRoot(WorkspaceProject workspaceProject, BuildOptions buildOptions,
+                                          boolean isRecovery) {
+        // Phase 1: Execute build tools for all projects
+        boolean hasAnyTools = workspaceProject.projects().stream()
+                .anyMatch(p -> !p.currentPackage().manifest().tools().isEmpty());
+        if (hasAnyTools) {
+            this.outStream.println("Executing Build Tools");
+        }
+        Map<Path, List<Diagnostic>> buildToolDiagnosticsMap = new HashMap<>();
+        for (BuildProject buildProject : workspaceProject.projects()) {
+            List<Diagnostic> diagnostics = executeBuildToolsTask(buildProject);
+            buildToolDiagnosticsMap.put(buildProject.sourceRoot(), diagnostics);
+        }
+
+        // Resolve workspace dependencies (after build tools, so generated code is visible)
+        DependencyGraph<BuildProject> projectDependencyGraph = CommandUtil.resolveWorkspaceDependencies(
+                workspaceProject, this.outStream);
+        List<BuildProject> topologicallySortedList = new ArrayList<>(
+                projectDependencyGraph.toTopologicallySortedList());
+
+        // Phase 2: Execute remaining tasks in topological order
+        List<BuildProject> successfullyBuilt = new ArrayList<>();
+        BuildProject failedProject = null;
+        try {
+            for (BuildProject buildProject : topologicallySortedList) {
+                List<Diagnostic> buildToolDiags = buildToolDiagnosticsMap.getOrDefault(
+                        buildProject.sourceRoot(), new ArrayList<>());
+                failedProject = buildProject;
+                executeRemainingTasks(buildProject, buildToolDiags);
+                successfullyBuilt.add(buildProject);
+                failedProject = null;
+            }
+        } catch (BLauncherException e) {
+            if (!isRecovery
+                    && isRepairOnFailureEnabled(workspaceProject)
+                    && hasMultipleVersions(successfullyBuilt, failedProject)) {
+                outStream.println("WARNING: Build failed due to version conflicts across workspace " +
+                        "dependencies. Updating the dependency versions and rebuilding the workspace...");
+                BuildOptions recoveryOptions = repairedRecoveryOptions(buildOptions);
+                cleanTargetDirs(successfullyBuilt, failedProject);
+                WorkspaceProject recoveredProject = (WorkspaceProject)
+                        ProjectLoader.load(workspaceProject.sourceRoot(), recoveryOptions).project();
+                executeWorkspaceFromRoot(recoveredProject, recoveryOptions, true);
+            } else {
+                throw e;
+            }
+        }
+    }
+
+    private void executeWorkspaceFromProjectPath(WorkspaceProject workspaceProject, Path absProjectPath,
+                                                  BuildOptions buildOptions) {
+        executeWorkspaceFromProjectPath(workspaceProject, absProjectPath, buildOptions, false);
+    }
+
+    private void executeWorkspaceFromProjectPath(WorkspaceProject workspaceProject, Path absProjectPath,
+                                                  BuildOptions buildOptions, boolean isRecovery) {
+        // Initial resolution to find the target project (silent, no output)
+        DependencyGraph<BuildProject> initialGraph = CommandUtil.resolveWorkspaceDependencies(
+                workspaceProject);
+        Optional<BuildProject> targetProjectOpt = initialGraph.getNodes().stream()
+                .filter(node -> node.sourceRoot().equals(absProjectPath)).findFirst();
+        BuildProject targetProject = targetProjectOpt.orElseThrow();
+
+        // Phase 1: Execute build tools for target project only
+        if (!targetProject.currentPackage().manifest().tools().isEmpty()) {
+            this.outStream.println("Executing Build Tools");
+        }
+        List<Diagnostic> buildToolDiagnostics = executeBuildToolsTask(targetProject);
+
+        // Re-resolve workspace dependencies (after build tools, so generated code is visible)
+        DependencyGraph<BuildProject> resolvedGraph = CommandUtil.resolveWorkspaceDependencies(
+                workspaceProject, this.outStream);
+        Optional<BuildProject> resolvedTargetOpt = resolvedGraph.getNodes().stream()
+                .filter(node -> node.sourceRoot().equals(absProjectPath)).findFirst();
+        BuildProject resolvedTarget = resolvedTargetOpt.orElseThrow();
+
+        // Phase 2: Execute remaining tasks for target project only
+        try {
+            executeRemainingTasks(resolvedTarget, buildToolDiagnostics);
+        } catch (BLauncherException e) {
+            List<BuildProject> allDependencies = new ArrayList<>(
+                    resolvedGraph.getAllDependencies(resolvedTarget));
+            if (!isRecovery
+                    && isRepairOnFailureEnabled(workspaceProject)
+                    && hasMultipleVersions(allDependencies, resolvedTarget)) {
+                outStream.println("WARNING: Build failed due to version conflicts across workspace " +
+                        "dependencies. Updating the dependency versions and rebuilding the workspace...");
+                BuildOptions recoveryOptions = repairedRecoveryOptions(buildOptions);
+                cleanTargetDirs(allDependencies, resolvedTarget);
+                WorkspaceProject recoveredProject = (WorkspaceProject)
+                        ProjectLoader.load(workspaceProject.sourceRoot(), recoveryOptions).project();
+                executeWorkspaceFromProjectPath(recoveredProject, absProjectPath, recoveryOptions, true);
+            } else {
+                throw e;
+            }
+        }
+    }
+
+    private BuildOptions repairedRecoveryOptions(BuildOptions buildOptions) {
+        BuildOptions recoveryOverride = BuildOptions.builder()
+                .setSticky(false)
+                .setLockingMode(PackageLockingMode.SOFT)
                 .build();
-        taskExecutor.executeTasks(workspaceProject);
-        return workspaceProject.getResolution().dependencyGraph();
+        return buildOptions.acceptTheirs(recoveryOverride);
+    }
+
+    private void cleanTargetDirs(List<BuildProject> builtProjects, BuildProject failedProject) {
+        List<BuildProject> projectsToClean = new ArrayList<>(builtProjects);
+        if (failedProject != null) {
+            projectsToClean.add(failedProject);
+        }
+        for (BuildProject project : projectsToClean) {
+            Path targetDir = project.targetDir();
+            if (Files.exists(targetDir)) {
+                try (var paths = Files.walk(targetDir)) {
+                    paths.sorted(Comparator.reverseOrder()).forEach(p -> {
+                        try {
+                            Files.delete(p);
+                        } catch (IOException ignored) {
+                        }
+                    });
+                } catch (IOException ignored) {
+                }
+            }
+        }
+    }
+
+    /**
+     * Returns true if the dependency graphs of the supplied projects (successfully built + the failed one, if any)
+     * contain the same package (org/name) with two or more different versions across projects.
+     * The failing project's graph is compared against the successfully built projects' graphs because a version
+     * conflict between the failed project and its siblings is the primary workspace failure mode.
+     */
+    private boolean hasMultipleVersions(List<BuildProject> builtProjects, BuildProject failedProject) {
+        Map<String, String> seenVersions = new HashMap<>();
+        List<BuildProject> allProjects = new ArrayList<>(builtProjects);
+        if (failedProject != null) {
+            allProjects.add(failedProject);
+        }
+        for (BuildProject bp : allProjects) {
+            for (ResolvedPackageDependency dep :
+                    bp.currentPackage().getResolution().dependencyGraph().toTopologicallySortedList()) {
+                PackageDescriptor desc = dep.packageInstance().descriptor();
+                String key = desc.org().value() + "/" + desc.name().value();
+                String version = desc.version().value().major() + "." + desc.version().value().minor()
+                        + "." + desc.version().value().patch();
+                String existing = seenVersions.putIfAbsent(key, version);
+                if (existing != null && !existing.equals(version)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Resolves if the workspace build recovery (soft-locking retry on version conflicts) is enabled.
+     * The {@code --repair-on-failure} CLI flag wins if explicitly set; otherwise falls back to the
+     * {@code [dependency-resolution].repairOnFailure} property in the workspace {@code Ballerina.toml}.
+     */
+    private boolean isRepairOnFailureEnabled(WorkspaceProject workspaceProject) {
+        if (repairOnFailure != null) {
+            return repairOnFailure;
+        }
+        TomlTableNode rootNode = workspaceProject.ballerinaToml().tomlAstNode();
+        TopLevelNode depResNode = rootNode.entries().get("dependency-resolution");
+        if (depResNode == null || depResNode.kind() != TomlType.TABLE) {
+            return false;
+        }
+        return TomlUtil.getBooleanFromTableNode((TomlTableNode) depResNode, "repairOnFailure", false);
+    }
+
+    private List<Diagnostic> executeBuildToolsTask(BuildProject buildProject) {
+        List<Diagnostic> buildToolDiagnostics = new ArrayList<>();
+        TaskExecutor taskExecutor = new TaskExecutor.TaskBuilder()
+                .addTask(new CleanTargetDirTask())
+                .addTask(new RunBuildToolsTask(outStream, false, buildToolDiagnostics, true))
+                .build();
+        taskExecutor.executeTasks(buildProject);
+        return buildToolDiagnostics;
+    }
+
+    private void executeRemainingTasks(BuildProject buildProject, List<Diagnostic> buildToolDiagnostics) {
+        TaskExecutor taskExecutor = new TaskExecutor.TaskBuilder()
+                .addTask(new ResolveMavenDependenciesTask(outStream))
+                .addTask(new CompileTask(outStream, errStream, true, false, false, buildToolDiagnostics))
+                .addTask(new CreateBalaTask(outStream))
+                .addTask(new DumpBuildTimeTask(outStream), !buildProject.buildOptions().dumpBuildTime())
+                .build();
+        taskExecutor.executeTasks(buildProject);
     }
 
     private BuildOptions constructBuildOptions() {
@@ -321,7 +532,8 @@ public class PackCommand implements BLauncherCmd {
                 .disableSyntaxTreeCaching(disableSyntaxTreeCaching)
                 .setShowDependencyDiagnostics(showDependencyDiagnostics)
                 .setOptimizeDependencyCompilation(optimizeDependencyCompilation)
-                .setLockingMode(lockingMode);
+                .setLockingMode(lockingMode)
+                .setSkipSbom(skipSbom);
 
         if (targetDir != null) {
             buildOptionsBuilder.targetDir(targetDir.toString());

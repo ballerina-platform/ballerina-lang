@@ -127,7 +127,7 @@ function test10(3? x) {
         3 _ = x;
     }
 
-    3 _ = x; // type not narrowed. issue #34307
+    3 _ = x;
 }
 
 function test11("foo"|"bar"|"baz" x) {
@@ -139,7 +139,7 @@ function test11("foo"|"bar"|"baz" x) {
         return;
     }
 
-    "baz" _ = x; // type not narrowed. issue #34307
+    "baz" _ = x;
 }
 
 function test12("foo"|"bar"|"baz"? x) {
@@ -152,7 +152,7 @@ function test12("foo"|"bar"|"baz"? x) {
     }
 
     "foo" _ = x; // error incompatible types
-    "foo"? _ = x; // type not narrowed. issue #34307
+    "foo"? _ = x;
 }
 
 function test13("a"|"b"|"c"? x) {
@@ -167,7 +167,7 @@ function test13("a"|"b"|"c"? x) {
         return;
     }
 
-    "b"|"c"? _ = x; // type not narrowed. issue #34307
+    "b"|"c"? _ = x;
 }
 
 function test14(boolean? b) {
@@ -195,7 +195,7 @@ function test15(true|false? b) {
         () _ = b;
     }
 
-    () _ = b; // type not narrowed. issue #34307
+    () _ = b;
 }
 
 function test16(1|2.0|3.3? x) {

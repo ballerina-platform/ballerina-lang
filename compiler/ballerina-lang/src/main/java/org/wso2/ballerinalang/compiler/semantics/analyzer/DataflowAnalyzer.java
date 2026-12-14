@@ -324,6 +324,9 @@ public class DataflowAnalyzer extends BLangNodeVisitor {
         this.functionToDependency = new HashMap<>();
         this.possibleFailureUnInitVars = new LinkedHashMap<>();
         this.enclosingOnFailClause = new ArrayDeque<>();
+        this.symbolOwner.clear();
+        this.dependsOnLambda.clear();
+        this.invocationToDependent.clear();
         this.dlog.setCurrentPackageId(pkgNode.packageID);
         SymbolEnv pkgEnv = this.symTable.pkgEnvMap.get(pkgNode.symbol);
         analyzeNode(pkgNode, pkgEnv);
@@ -1983,9 +1986,13 @@ public class DataflowAnalyzer extends BLangNodeVisitor {
     }
 
     private boolean isSelfKeyWordExpr(BLangExpression expr) {
-
-        return expr.getKind() == NodeKind.SIMPLE_VARIABLE_REF &&
-                Names.SELF.value.equals(((BLangSimpleVarRef) expr).getVariableName().getValue());
+        if (expr.getKind() != NodeKind.SIMPLE_VARIABLE_REF) {
+            return false;
+        }
+        BLangSimpleVarRef varRef = (BLangSimpleVarRef) expr;
+        return Names.SELF.value.equals(varRef.getVariableName().getValue())
+                && varRef.symbol != null
+                && varRef.symbol.type.tag == TypeTags.OBJECT;
     }
 
     private StringBuilder getUninitializedFieldsForSelfKeyword(BObjectType objType) {

@@ -21,6 +21,7 @@ package io.ballerina.projects.internal.model;
 import com.google.gson.annotations.SerializedName;
 import io.ballerina.projects.BuildOptions;
 
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -37,6 +38,10 @@ public class BuildJson {
     public static final String SERIALIZED_NAME_LAST_UPDATE_TIME = "last_update_time";
     @SerializedName(SERIALIZED_NAME_LAST_UPDATE_TIME)
     private long lastUpdateTime;
+
+    public static final String SERIALIZED_NAME_LAST_BAL_TOML_UPDATE_TIME = "last_bal_toml_update_time";
+    @SerializedName(SERIALIZED_NAME_LAST_BAL_TOML_UPDATE_TIME)
+    private long lastBalTomlUpdateTime;
 
     public static final String SERIALIZED_NAME_DISTRIBUTION_VERSION = "distribution_version";
     @SerializedName(SERIALIZED_NAME_DISTRIBUTION_VERSION)
@@ -70,6 +75,18 @@ public class BuildJson {
     @SerializedName(BALLERINA_TOML_META_INFO)
     private FileMetaInfo ballerinaTomlMetaInfo;
 
+    public static final String CLOUD_TOML_META_INFO = "cloud_toml_meta_info";
+    @SerializedName(CLOUD_TOML_META_INFO)
+    private FileMetaInfo cloudTomlMetaInfo;
+
+    public static final String RESOURCES_DIR_META_INFO = "resources_dir_meta_info";
+    @SerializedName(RESOURCES_DIR_META_INFO)
+    private FileMetaInfo[] resourcesDirMetaInfo;
+
+    public static final String GENERATED_DIR_META_INFO = "generated_dir_meta_info";
+    @SerializedName(GENERATED_DIR_META_INFO)
+    private FileMetaInfo[] generatedDirMetaInfo;
+
     public static final String TEST_ARTIFACT_META_INFO = "test_artifact_meta_info";
     @SerializedName(TEST_ARTIFACT_META_INFO)
     private FileMetaInfo[] testArtifactMetaInfo;
@@ -78,16 +95,24 @@ public class BuildJson {
     @SerializedName(TEST_CLASS_PATH)
     private String testClassPath;
 
+    public static final String SERIALIZED_NAME_IMPORTS = "imports";
+    @SerializedName(SERIALIZED_NAME_IMPORTS)
+    private List<String> imports;
+
     private static final long ONE_DAY = 24 * 60 * 60 * 1000;
 
     public BuildJson(long lastBuildTime,
                      long lastUpdateTime,
                      String distributionVersion,
-                     Map<String, Long> lastModifiedTime) {
+                     Map<String, Long> lastModifiedTime,
+                     List<String> imports,
+                     long lastBalTomlUpdateTime) {
         this.lastBuildTime = lastBuildTime;
         this.lastUpdateTime = lastUpdateTime;
         this.distributionVersion = distributionVersion;
         this.lastModifiedTime = lastModifiedTime;
+        this.imports = imports;
+        this.lastBalTomlUpdateTime = lastBalTomlUpdateTime;
     }
 
     public BuildOptions getBuildOptions() {
@@ -108,6 +133,21 @@ public class BuildJson {
 
     public long lastUpdateTime() {
         return lastUpdateTime;
+    }
+
+    public void setLastBalTomlUpdateTime(long lastBalTomlUpdateTime) {
+        this.lastBalTomlUpdateTime = lastBalTomlUpdateTime;
+    }
+
+    public long lastBalTomlUpdateTime() {
+        return lastBalTomlUpdateTime;
+    }
+
+    public void setImports(List<String> imports) {
+        this.imports = imports;
+    }
+    public List<String> imports() {
+        return imports;
     }
 
     public void setLastUpdateTime(long lastUpdateTime) {
@@ -189,6 +229,30 @@ public class BuildJson {
 
     public void setTestClassPath(String testClassPath) {
         this.testClassPath = testClassPath;
+    }
+
+    public FileMetaInfo getCloudTomlMetaInfo() {
+        return cloudTomlMetaInfo;
+    }
+
+    public void setCloudTomlMetaInfo(FileMetaInfo cloudTomlMetaInfo) {
+        this.cloudTomlMetaInfo = cloudTomlMetaInfo;
+    }
+
+    public FileMetaInfo[] getResourcesMetaInfo() {
+        return resourcesDirMetaInfo;
+    }
+
+    public void setResourcesMetaInfo(FileMetaInfo[] resourcesDirMetaInfo) {
+        this.resourcesDirMetaInfo = resourcesDirMetaInfo;
+    }
+
+    public FileMetaInfo[] getGeneratedMetaInfo() {
+        return generatedDirMetaInfo;
+    }
+
+    public void setGeneratedMetaInfo(FileMetaInfo[] generatedDirMetaInfo) {
+        this.generatedDirMetaInfo = generatedDirMetaInfo;
     }
 
     public static class FileMetaInfo {

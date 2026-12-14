@@ -52,6 +52,7 @@ public final class ProjectConstants {
     public static final String COMPILER_PLUGIN_JSON = "compiler-plugin.json";
     public static final String BAL_TOOL_JSON = "bal-tool.json";
     public static final String DEPENDENCY_GRAPH_JSON = "dependency-graph.json";
+    public static final String BOM_JSON = "bom.cdx.json";
     public static final String DEPRECATED_META_FILE_NAME = "deprecated.txt";
     public static final String BUILD_FILE = "build";
     public static final String JAVA_CLASS_EXT = ".class";
@@ -113,6 +114,7 @@ public final class ProjectConstants {
     public static final String REPO_BALA_DIR_NAME = TARGET_BALA_DIR_NAME;
     public static final String REPO_CACHE_DIR_NAME = "cache";
     public static final String REPO_BIR_CACHE_NAME = "bir";
+    public static final String EXEC_BACKUP_DIR_NAME = "backup";
 
     // Test framework related constants
     public static final String TEST_RUNTIME_JAR_PREFIX = "testerina-runtime-";
@@ -125,11 +127,11 @@ public final class ProjectConstants {
     public static final String TEST_SUITE = "test_suite";
     public static final String TEST_SUITE_JSON = "test_suit.json";
 
-    public static final String JACOCO_CORE_JAR = "org.jacoco.core-0.8.12.jar";
-    public static final String JACOCO_REPORT_JAR = "org.jacoco.report-0.8.12.jar";
-    public static final String ASM_JAR = "asm-9.7.jar";
-    public static final String ASM_TREE_JAR = "asm-tree-9.7.jar";
-    public static final String ASM_COMMONS_JAR = "asm-commons-9.7.jar";
+    public static final String JACOCO_CORE_JAR = "org.jacoco.core-0.8.14.jar";
+    public static final String JACOCO_REPORT_JAR = "org.jacoco.report-0.8.14.jar";
+    public static final String ASM_JAR = "asm-9.9.jar";
+    public static final String ASM_TREE_JAR = "asm-tree-9.9.jar";
+    public static final String ASM_COMMONS_JAR = "asm-commons-9.9.jar";
     public static final String DIFF_UTILS_JAR = "java-diff-utils-4.5.jar";
     public static final String REPORT_DIR_NAME = "report";
 
@@ -141,6 +143,7 @@ public final class ProjectConstants {
     public static final String MAVEN_REPOSITORY_CACHE_NAME = "maven";
     public static final String DEPENDENCIES_TOML_VERSION = "2";
     public static final String BALLERINA_ORG = "ballerina";
+    public static final String BALLERINAX_ORG = "ballerinax";
     public static final String EXISTING_PACKAGE_FILES_DIR = "directories-with-existing-package-files-for-bal-new";
     public static final String CONFIG_ARGS_PATTERN = "-C[\\w\\W]+=([\\w\\W]+)";
     public static final String CONFIG_DIR = ".config";
@@ -150,7 +153,7 @@ public final class ProjectConstants {
     public static final String ORG = "org";
     public static final String PACKAGE_NAME = "name";
     public static final String LOCAL_TOOLS_JSON = "local-tools.json";
-    public static final String STICKY_FLAG = "--sticky";
+    public static final String LOCKING_MODE_OPTION = "--locking-mode";
     public static final String OFFLINE_FLAG = "--offline";
     public static final String REPOSITORY_FLAG = "--repository";
     public static final String WILD_CARD = "*";

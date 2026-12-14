@@ -23,6 +23,7 @@ import com.sun.jdi.ThreadReference;
 import com.sun.jdi.Value;
 import com.sun.jdi.VirtualMachine;
 import com.sun.jdi.connect.IllegalConnectorArgumentsException;
+import com.sun.jdi.request.EventRequest;
 import com.sun.jdi.request.EventRequestManager;
 import com.sun.jdi.request.StepRequest;
 import io.ballerina.compiler.syntax.tree.Node;
@@ -146,7 +147,7 @@ import static org.ballerinalang.debugadapter.utils.PackageUtils.ALL_GLOBAL_VAR_C
 import static org.ballerinalang.debugadapter.utils.PackageUtils.GLOBAL_CONSTANTS_PACKAGE_NAME;
 import static org.ballerinalang.debugadapter.utils.PackageUtils.GLOBAL_VARIABLES_PACKAGE_NAME;
 import static org.ballerinalang.debugadapter.utils.PackageUtils.LOAD_DEBUG_VARIABLES_METHOD;
-import static org.ballerinalang.debugadapter.utils.PackageUtils.VALUE_VAR_NAME;
+import static org.ballerinalang.debugadapter.utils.PackageUtils.VALUE_VAR_FIELD_NAME;
 import static org.ballerinalang.debugadapter.utils.PackageUtils.getQualifiedClassName;
 import static org.ballerinalang.debugadapter.utils.ServerUtils.isBalStackFrame;
 import static org.ballerinalang.debugadapter.utils.ServerUtils.isBalStrand;
@@ -166,7 +167,6 @@ public class JBallerinaDebugServer implements BallerinaExtendedDebugServer {
     private final ExecutionContext context;
     private SuspendedContext suspendedContext;
     private DebugOutputLogger outputLogger;
-    private DebugExpressionEvaluator evaluator;
     private ThreadReferenceProxyImpl activeThread;
 
     private final AtomicInteger nextVarReference = new AtomicInteger(1);
@@ -300,7 +300,8 @@ public class JBallerinaDebugServer implements BallerinaExtendedDebugServer {
             try {
                 clientConfigHolder = new ClientAttachConfigHolder(args);
                 context.setDebugMode(ExecutionContext.DebugMode.ATTACH);
-                Project srcProject = context.getProjectCache().getProject(Path.of(clientConfigHolder.getSourcePath()));
+                Path sourcePath = Path.of(clientConfigHolder.getSourcePath());
+                Project srcProject = context.getProjectCache().getOrLoadProject(sourcePath);
                 context.setSourceProject(srcProject);
                 ClientAttachConfigHolder configHolder = (ClientAttachConfigHolder) clientConfigHolder;
 
@@ -479,7 +480,7 @@ public class JBallerinaDebugServer implements BallerinaExtendedDebugServer {
 
     private void launchDebuggeeProgram() throws Exception {
         context.setDebugMode(ExecutionContext.DebugMode.LAUNCH);
-        Project sourceProject = context.getProjectCache().getProject(Path.of(clientConfigHolder.getSourcePath()));
+        Project sourceProject = context.getProjectCache().getOrLoadProject(Path.of(clientConfigHolder.getSourcePath()));
         context.setSourceProject(sourceProject);
         String sourceProjectRoot = context.getSourceProjectRoot();
         // if the debug server runs in fast-run mode, send a notification to the client to re-run the remote program and
@@ -542,7 +543,7 @@ public class JBallerinaDebugServer implements BallerinaExtendedDebugServer {
             StackFrameProxyImpl frame = stackFrames.get(args.getFrameId());
             SuspendedContext suspendedContext = new SuspendedContext(context, activeThread, frame);
             EvaluationContext evaluationContext = new EvaluationContext(suspendedContext);
-            evaluator = Objects.requireNonNullElse(evaluator, new DebugExpressionEvaluator(evaluationContext));
+            DebugExpressionEvaluator evaluator = new DebugExpressionEvaluator(evaluationContext);
             evaluator.setExpression(args.getExpression());
             BExpressionValue evaluateResult = evaluator.evaluate();
             EvaluateResponse evaluateResponse = constructEvaluateResponse(args, evaluateResult.getBVariable());
@@ -945,8 +946,15 @@ public class JBallerinaDebugServer implements BallerinaExtendedDebugServer {
         context.setDebuggeeVM(new VirtualMachineProxyImpl(attachedVm));
         EventRequestManager erm = context.getEventManager();
         erm.createClassPrepareRequest().enable();
-        erm.createThreadStartRequest().enable();
-        erm.createThreadDeathRequest().enable();
+        // Thread start/death events are only used to track the active threads, hence they should not suspend the
+        // remote VM. Otherwise, a thread started during a method invocation (i.e. breakpoint condition evaluation)
+        // suspends the whole VM and blocks the invocation until the event is processed.
+        EventRequest threadStartRequest = erm.createThreadStartRequest();
+        threadStartRequest.setSuspendPolicy(EventRequest.SUSPEND_NONE);
+        threadStartRequest.enable();
+        EventRequest threadDeathRequest = erm.createThreadDeathRequest();
+        threadDeathRequest.setSuspendPolicy(EventRequest.SUSPEND_NONE);
+        threadDeathRequest.enable();
         eventProcessor.startListenAsync();
     }
 
@@ -969,11 +977,17 @@ public class JBallerinaDebugServer implements BallerinaExtendedDebugServer {
 
     private Variable[] computeGlobalScopeVariables(VariablesArguments requestArgs) throws EvaluationException {
         int stackFrameReference = requestArgs.getVariablesReference();
-        List<CompletableFuture<Variable>> scheduledVariables = new ArrayList<>();
+        Map<String, Value> globalVarValues = new LinkedHashMap<>();
         String allGlobalVarClassName = PackageUtils.getQualifiedClassName(suspendedContext, ALL_GLOBAL_VAR_CLASS_NAME);
         String allConstantsClassName = PackageUtils.getQualifiedClassName(suspendedContext, ALL_CONSTANTS_CLASS_NAME);
-        loadVariables(allGlobalVarClassName, scheduledVariables, stackFrameReference, GLOBAL_VARIABLES_PACKAGE_NAME);
-        loadVariables(allConstantsClassName, scheduledVariables, stackFrameReference, GLOBAL_CONSTANTS_PACKAGE_NAME);
+        loadVariables(allGlobalVarClassName, globalVarValues, GLOBAL_VARIABLES_PACKAGE_NAME);
+        loadVariables(allConstantsClassName, globalVarValues, GLOBAL_CONSTANTS_PACKAGE_NAME);
+
+        // Variable computations are scheduled only after loading all the variable classes, since both use method
+        // invocations on the suspended thread and JDI does not allow concurrent invocations on the same thread.
+        List<CompletableFuture<Variable>> scheduledVariables = new ArrayList<>();
+        globalVarValues.forEach((name, value) ->
+                scheduledVariables.add(computeVariableAsync(name, value, stackFrameReference)));
         return scheduledVariables.stream()
                 .map(varFuture -> {
                     try {
@@ -987,8 +1001,8 @@ public class JBallerinaDebugServer implements BallerinaExtendedDebugServer {
                 .toArray(Variable[]::new);
     }
 
-    private void loadVariables(String variablesClassName, List<CompletableFuture<Variable>> scheduledVariables,
-                               int stackFrameReference, String varClassPkg) throws EvaluationException {
+    private void loadVariables(String variablesClassName, Map<String, Value> varValues, String varClassPkg)
+            throws EvaluationException {
         ReferenceType allGlobalVarClassRef = loadAllVarsClass(suspendedContext, variablesClassName);
         if (allGlobalVarClassRef == null) {
             throw createEvaluationException(CLASS_LOADING_FAILED, variablesClassName);
@@ -998,16 +1012,16 @@ public class JBallerinaDebugServer implements BallerinaExtendedDebugServer {
             String varClassName = PackageUtils.getQualifiedClassName(suspendedContext, fieldName, varClassPkg);
             List<ReferenceType> classRefs = Collections.singletonList(loadClass(suspendedContext, varClassName, ""));
             ReferenceType classRef = classRefs.getFirst();
-            Field valueField = classRef.fieldByName(VALUE_VAR_NAME);
+            Field valueField = classRef.fieldByName(VALUE_VAR_FIELD_NAME);
             Value fieldValue = classRef.getValue(valueField);
-            scheduledVariables.add(computeVariableAsync(fieldName, fieldValue, stackFrameReference));
+            varValues.put(fieldName, fieldValue);
         }
     }
 
     public static ReferenceType loadAllVarsClass(SuspendedContext context, String className) {
         List<ReferenceType> classRefs = context.getAttachedVm().classesByName(className);
         if (classRefs != null && !classRefs.isEmpty()) {
-            classRefs.getFirst();
+            return classRefs.getFirst();
         }
         // Tries to load from init class
         try {
@@ -1239,7 +1253,6 @@ public class JBallerinaDebugServer implements BallerinaExtendedDebugServer {
      */
     private void clearSuspendedState() {
         suspendedContext = null;
-        evaluator = null;
         activeThread = null;
         stackFrames.clear();
         loadedCompoundVariables.clear();

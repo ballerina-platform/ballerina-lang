@@ -31,7 +31,7 @@ public class DebugOutputListener extends TimerTask {
 
     private final DAPClientConnector connector;
     private OutputEventArguments lastOutputContext;
-    private boolean debugOutputFound;
+    private volatile boolean debugOutputFound;
     private OutputEventArguments[] outputs;
     private String lastOutputLog;
 
@@ -66,10 +66,10 @@ public class DebugOutputListener extends TimerTask {
             if (outputEvents.length == 0) {
                 continue;
             }
-            this.debugOutputFound = true;
             this.outputs = outputEvents;
             this.lastOutputContext = outputEvents[outputEvents.length - 1];
             this.lastOutputLog = outputEvents[outputEvents.length - 1].getOutput();
+            this.debugOutputFound = true;
             this.cancel();
         }
     }

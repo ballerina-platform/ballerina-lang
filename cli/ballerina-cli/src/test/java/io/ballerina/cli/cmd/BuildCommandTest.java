@@ -26,6 +26,7 @@ import io.ballerina.projects.environment.Environment;
 import io.ballerina.projects.environment.EnvironmentBuilder;
 import io.ballerina.projects.internal.model.BuildJson;
 import io.ballerina.projects.util.ProjectUtils;
+import org.apache.commons.io.FileUtils;
 import org.ballerinalang.test.BCompileUtil;
 import org.testng.Assert;
 import org.testng.annotations.BeforeClass;
@@ -52,8 +53,11 @@ import java.util.jar.JarFile;
 import static io.ballerina.cli.cmd.CommandOutputUtils.assertTomlFilesEquals;
 import static io.ballerina.cli.cmd.CommandOutputUtils.getOutput;
 import static io.ballerina.cli.cmd.CommandOutputUtils.replaceDependenciesTomlContent;
+import static io.ballerina.projects.util.ProjectConstants.BALLERINA_TOML;
+import static io.ballerina.projects.util.ProjectConstants.BUILD_FILE;
 import static io.ballerina.projects.util.ProjectConstants.DIST_CACHE_DIRECTORY;
 import static io.ballerina.projects.util.ProjectConstants.DOT;
+import static io.ballerina.projects.util.ProjectConstants.TARGET_DIR_NAME;
 import static io.ballerina.projects.util.ProjectConstants.USER_DIR_PROPERTY;
 import static io.ballerina.projects.util.ProjectConstants.USER_NAME;
 import static io.ballerina.projects.util.ProjectUtils.deleteDirectory;
@@ -64,7 +68,7 @@ import static io.ballerina.projects.util.ProjectUtils.readBuildJson;
  *
  * @since 2.0.0
  */
-public class    BuildCommandTest extends BaseCommandTest {
+public class BuildCommandTest extends BaseCommandTest {
     private Path testResources;
     private static final Path testBuildDirectory = Path.of("build").toAbsolutePath();
     private static final Path testDistCacheDirectory = testBuildDirectory.resolve(DIST_CACHE_DIRECTORY);
@@ -90,6 +94,49 @@ public class    BuildCommandTest extends BaseCommandTest {
                 this.testResources.resolve("valid-bal-file-no-permission")).resolve("hello_world.bal"));
         Path validProjectPath = this.testResources.resolve("validApplicationProject");
         Files.copy(validProjectPath, this.testResources.resolve("validProject-no-permission"));
+
+        // cache dependencies for update policy test
+        Path depA = this.testResources.resolve("projects-for-locking-modes/dep-a");
+        Path depA110 = this.testResources.resolve("projects-for-locking-modes/dep-a_1.1.0");
+        FileUtils.copyDirectory(depA.toFile(), depA110.toFile());
+        String replaced = Files.readString(depA110.resolve(BALLERINA_TOML)).replace("<version>", "1.1.0");
+        Files.writeString(depA110.resolve(BALLERINA_TOML), replaced, Charset.defaultCharset());
+        BCompileUtil.compileAndCacheBala(depA110.toString(), testCentralRepoCache);
+
+        Path depA111 = this.testResources.resolve("projects-for-locking-modes/dep-a_1.1.1");
+        FileUtils.copyDirectory(depA.toFile(), depA111.toFile());
+        replaced = Files.readString(depA111.resolve(BALLERINA_TOML)).replace("<version>", "1.1.1");
+        Files.writeString(depA111.resolve(BALLERINA_TOML), replaced, Charset.defaultCharset());
+        BCompileUtil.compileAndCacheBala(depA111.toString(), testCentralRepoCache);
+
+        Path depA120 = this.testResources.resolve("projects-for-locking-modes/dep-a_1.2.0");
+        FileUtils.copyDirectory(depA.toFile(), depA120.toFile());
+        replaced = Files.readString(depA120.resolve(BALLERINA_TOML)).replace("<version>", "1.2.0");
+        Files.writeString(depA120.resolve(BALLERINA_TOML), replaced, Charset.defaultCharset());
+        BCompileUtil.compileAndCacheBala(depA120.toString(), testCentralRepoCache);
+
+        Path depC = this.testResources.resolve("projects-for-locking-modes/dep-c");
+        Path depC210 = this.testResources.resolve("projects-for-locking-modes/dep-c_2.1.0");
+        FileUtils.copyDirectory(depC.toFile(), depC210.toFile());
+        replaced = Files.readString(depC210.resolve(BALLERINA_TOML)).replace("<version>", "2.1.0");
+        Files.writeString(depC210.resolve(BALLERINA_TOML), replaced, Charset.defaultCharset());
+        BCompileUtil.compileAndCacheBala(depC210.toString(), testCentralRepoCache);
+
+        Path depB200 = this.testResources.resolve("projects-for-locking-modes/dep-b");
+        BCompileUtil.compileAndCacheBala(depB200.toString(), testCentralRepoCache);
+
+        // build the higher versions of dep-c after compiling dep-b to test the version resolution
+        Path depC211 = this.testResources.resolve("projects-for-locking-modes/dep-c_2.1.1");
+        FileUtils.copyDirectory(depC.toFile(), depC211.toFile());
+        replaced = Files.readString(depC211.resolve(BALLERINA_TOML)).replace("<version>", "2.1.1");
+        Files.writeString(depC211.resolve(BALLERINA_TOML), replaced, Charset.defaultCharset());
+        BCompileUtil.compileAndCacheBala(depC211.toString(), testCentralRepoCache);
+
+        Path depC250 = this.testResources.resolve("projects-for-locking-modes/dep-c_2.5.0");
+        FileUtils.copyDirectory(depC.toFile(), depC250.toFile());
+        replaced = Files.readString(depC250.resolve(BALLERINA_TOML)).replace("<version>", "2.5.0");
+        Files.writeString(depC250.resolve(BALLERINA_TOML), replaced, Charset.defaultCharset());
+        BCompileUtil.compileAndCacheBala(depC250.toString(), testCentralRepoCache);
     }
 
     @Test(description = "Build a valid ballerina file", dataProvider = "optimizeDependencyCompilation")
@@ -317,7 +364,7 @@ public class    BuildCommandTest extends BaseCommandTest {
 
         Assert.assertTrue(projectPath.resolve("target").resolve("bin").resolve("winery.jar").toFile().exists());
         Assert.assertTrue(projectPath.resolve("target").resolve("cache").resolve("foo")
-                .resolve("winery").resolve("0.1.0").resolve(JvmTarget.JAVA_21.code())
+                .resolve("winery").resolve("0.1.0").resolve(JvmTarget.JAVA_25.code())
                 .resolve("foo-winery-0.1.0.jar").toFile().exists());
     }
 
@@ -334,7 +381,7 @@ public class    BuildCommandTest extends BaseCommandTest {
     public void testCodeGeneratorForBuildProject() throws IOException {
         Path projectPath = this.testResources.resolve("validApplicationProject");
         Path thinJarPath = projectPath.resolve("target").resolve("cache").resolve("foo")
-                .resolve("winery").resolve("0.1.0").resolve(JvmTarget.JAVA_21.code())
+                .resolve("winery").resolve("0.1.0").resolve(JvmTarget.JAVA_25.code())
                 .resolve("foo-winery-0.1.0.jar");
         Path execPath = projectPath.resolve("target").resolve("bin").resolve("winery.jar");
         String generatedSource = "foo/winery/0/dummyfunc-generated_1.class";
@@ -407,7 +454,7 @@ public class    BuildCommandTest extends BaseCommandTest {
         Assert.assertTrue(
                 projectPath.resolve("target").resolve("bin").resolve("conflictProject.jar").toFile().exists());
         Assert.assertTrue(projectPath.resolve("target").resolve("cache").resolve("pramodya")
-                .resolve("conflictProject").resolve("0.1.7").resolve(JvmTarget.JAVA_21.code())
+                .resolve("conflictProject").resolve("0.1.7").resolve(JvmTarget.JAVA_25.code())
                 .resolve("pramodya-conflictProject-0.1.7.jar").toFile().exists());
     }
 
@@ -423,6 +470,103 @@ public class    BuildCommandTest extends BaseCommandTest {
             buildCommand.execute();
         } catch (BLauncherException e) {
             Assert.assertTrue(e.getDetailedMessages().get(0).contains("error: compilation contains errors"));
+        }
+    }
+
+    @Test(description = "Build a project with a Maven platform dependency: verify that with scope=provided " +
+            "the codec packages are excluded from the jar, and without scope=provided they are included")
+    public void testBuildProjectWithProvidedScope() throws IOException {
+        Path projectPath = this.testResources.resolve("projectWithProvidedScope1");
+        Path jarPath = projectPath.resolve(TARGET_DIR_NAME).resolve("bin").resolve("test2.jar");
+        Path ballerinaToml = projectPath.resolve(BALLERINA_TOML);
+        String originalToml = Files.readString(ballerinaToml);
+        System.setProperty(USER_DIR_PROPERTY, projectPath.toString());
+
+        // Step 1: Build WITH scope=provided — codec packages must NOT be bundled in the jar
+        BuildCommand buildCommand = new BuildCommand(projectPath, printStream, printStream, false);
+        new CommandLine(buildCommand).parseArgs();
+        try {
+            buildCommand.execute();
+        } catch (BLauncherException e) {
+            Assert.fail(readOutput(true) + "\n error message: " + e.getDetailedMessages().get(0));
+        }
+        String buildLog = readOutput(true);
+        Assert.assertTrue(buildLog.contains("Generating executable"),
+                "Build log should contain 'Generating executable' when scope=provided");
+        Assert.assertFalse(jarContainsCodecPackages(jarPath),
+                "Jar built with scope=provided must not contain org.apache.commons.codec packages");
+        deleteDirectory(projectPath.resolve(TARGET_DIR_NAME));
+
+        // Step 2: Build WITHOUT scope=provided — codec packages MUST be bundled in the jar
+        Files.writeString(ballerinaToml, originalToml.replace("scope=\"provided\"", ""));
+        try {
+            buildCommand = new BuildCommand(projectPath, printStream, printStream, false);
+            new CommandLine(buildCommand).parseArgs();
+            try {
+                buildCommand.execute();
+            } catch (BLauncherException e) {
+                Assert.fail(readOutput(true) + "\n error message: " + e.getDetailedMessages().get(0));
+            }
+            buildLog = readOutput(true);
+            Assert.assertTrue(buildLog.contains("Generating executable"),
+                    "Build log should contain 'Generating executable' when scope is not provided");
+            Assert.assertTrue(jarContainsCodecPackages(jarPath),
+                    "Jar built without scope=provided must contain org.apache.commons.codec packages");
+        } finally {
+            Files.writeString(ballerinaToml, originalToml);
+            deleteDirectory(projectPath.resolve(TARGET_DIR_NAME));
+        }
+    }
+
+    @Test(description = "Build a project with a Maven platform dependency: verify that with scope=provided " +
+            "the codec packages are excluded from the jar, and without scope=provided they are included")
+    public void testBuildProjectWithProvidedScope2() throws IOException {
+        Path projectPath = this.testResources.resolve("projectWithProvidedScope2");
+        Path jarPath = projectPath.resolve(TARGET_DIR_NAME).resolve("bin").resolve("test2.jar");
+        Path ballerinaToml = projectPath.resolve(BALLERINA_TOML);
+        String originalToml = Files.readString(ballerinaToml);
+        System.setProperty(USER_DIR_PROPERTY, projectPath.toString());
+
+        // Step 1: Build WITH scope=provided — codec packages must NOT be bundled in the jar
+        BuildCommand buildCommand = new BuildCommand(projectPath, printStream, printStream, false);
+        new CommandLine(buildCommand).parseArgs();
+        try {
+            buildCommand.execute();
+        } catch (BLauncherException e) {
+            Assert.fail(readOutput(true) + "\n error message: " + e.getDetailedMessages().get(0));
+        }
+        String buildLog = readOutput(true);
+        Assert.assertTrue(buildLog.contains("Generating executable"),
+                "Build log should contain 'Generating executable' when scope=provided");
+        Assert.assertFalse(jarContainsCodecPackages(jarPath),
+                "Jar built with scope=provided must not contain org.apache.commons.codec packages");
+        deleteDirectory(projectPath.resolve(TARGET_DIR_NAME));
+
+        // Step 2: Build WITHOUT scope=provided — codec packages MUST be bundled in the jar
+        Files.writeString(ballerinaToml, originalToml.replace("scope=\"provided\"", ""));
+        try {
+            buildCommand = new BuildCommand(projectPath, printStream, printStream, false);
+            new CommandLine(buildCommand).parseArgs();
+            try {
+                buildCommand.execute();
+            } catch (BLauncherException e) {
+                Assert.fail(readOutput(true) + "\n error message: " + e.getDetailedMessages().get(0));
+            }
+            buildLog = readOutput(true);
+            Assert.assertTrue(buildLog.contains("Generating executable"),
+                    "Build log should contain 'Generating executable' when scope is not provided");
+            Assert.assertTrue(jarContainsCodecPackages(jarPath),
+                    "Jar built without scope=provided must contain org.apache.commons.codec packages");
+        } finally {
+            Files.writeString(ballerinaToml, originalToml);
+            deleteDirectory(projectPath.resolve(TARGET_DIR_NAME));
+        }
+    }
+
+    private boolean jarContainsCodecPackages(Path jarPath) throws IOException {
+        try (JarFile jarFile = new JarFile(jarPath.toFile())) {
+            return jarFile.stream().anyMatch(entry ->
+                    entry.getName().startsWith("org/apache/commons/codec/"));
         }
     }
 
@@ -466,7 +610,7 @@ public class    BuildCommandTest extends BaseCommandTest {
 
         Assert.assertTrue(projectPath.resolve("target").resolve("bin").resolve("winery.jar").toFile().exists());
         Assert.assertTrue(projectPath.resolve("target").resolve("cache").resolve("foo")
-                .resolve("winery").resolve("0.1.0").resolve(JvmTarget.JAVA_21.code())
+                .resolve("winery").resolve("0.1.0").resolve(JvmTarget.JAVA_25.code())
                 .resolve("foo-winery-0.1.0.jar").toFile().exists());
     }
 
@@ -487,7 +631,7 @@ public class    BuildCommandTest extends BaseCommandTest {
 
         Assert.assertTrue(projectPath.resolve("target").resolve("bin").resolve("winery.jar").toFile().exists());
         Assert.assertTrue(projectPath.resolve("target").resolve("cache").resolve("foo")
-                .resolve("winery").resolve("0.1.0").resolve(JvmTarget.JAVA_21.code())
+                .resolve("winery").resolve("0.1.0").resolve(JvmTarget.JAVA_25.code())
                 .resolve("foo-winery-0.1.0.jar").toFile().exists());
     }
 
@@ -509,7 +653,7 @@ public class    BuildCommandTest extends BaseCommandTest {
 
         Assert.assertTrue(projectPath.resolve("target").resolve("bin").resolve("winery.jar").toFile().exists());
         Assert.assertTrue(projectPath.resolve("target").resolve("cache").resolve("foo")
-                .resolve("winery").resolve("0.1.0").resolve(JvmTarget.JAVA_21.code())
+                .resolve("winery").resolve("0.1.0").resolve(JvmTarget.JAVA_25.code())
                 .resolve("foo-winery-0.1.0.jar").toFile().exists());
     }
 
@@ -534,11 +678,11 @@ public class    BuildCommandTest extends BaseCommandTest {
 
         Assert.assertTrue(projectPath.resolve("target").resolve("bin").resolve("winery.jar").toFile().exists());
         Assert.assertTrue(projectPath.resolve("target").resolve("cache").resolve("foo")
-                .resolve("winery").resolve("0.1.0").resolve(JvmTarget.JAVA_21.code())
+                .resolve("winery").resolve("0.1.0").resolve(JvmTarget.JAVA_25.code())
                 .resolve("foo-winery-0.1.0.jar").toFile().exists());
 
         Assert.assertTrue(projectPath.resolve("target").resolve("cache").resolve("foo")
-                .resolve("winery").resolve("0.1.0").resolve(JvmTarget.JAVA_21.code())
+                .resolve("winery").resolve("0.1.0").resolve(JvmTarget.JAVA_25.code())
                 .resolve("foo-winery.storage-0.1.0.jar").toFile().exists());
     }
 
@@ -560,10 +704,10 @@ public class    BuildCommandTest extends BaseCommandTest {
 
         Assert.assertTrue(projectPath.resolve("target").resolve("bin").resolve("winery.jar").toFile().exists());
         Assert.assertTrue(projectPath.resolve("target").resolve("cache").resolve("foo")
-                .resolve("winery").resolve("0.1.0").resolve(JvmTarget.JAVA_21.code())
+                .resolve("winery").resolve("0.1.0").resolve(JvmTarget.JAVA_25.code())
                 .resolve("foo-winery-0.1.0.jar").toFile().exists());
         Assert.assertFalse(projectPath.resolve("target").resolve("cache").resolve("foo")
-                .resolve("winery").resolve("0.1.0").resolve(JvmTarget.JAVA_21.code())
+                .resolve("winery").resolve("0.1.0").resolve(JvmTarget.JAVA_25.code())
                 .resolve("foo-winery-testable-0.1.0.jar").toFile().exists());
     }
 
@@ -587,11 +731,11 @@ public class    BuildCommandTest extends BaseCommandTest {
 
         Assert.assertTrue(projectPath.resolve("target").resolve("bin").resolve("winery.jar").toFile().exists());
         Assert.assertTrue(projectPath.resolve("target").resolve("cache").resolve("foo")
-                .resolve("winery").resolve("0.1.0").resolve(JvmTarget.JAVA_21.code())
+                .resolve("winery").resolve("0.1.0").resolve(JvmTarget.JAVA_25.code())
                 .resolve("foo-winery-0.1.0.jar").toFile().exists());
 
         Assert.assertFalse(projectPath.resolve("target").resolve("cache").resolve("foo")
-                .resolve("winery").resolve("0.1.0").resolve(JvmTarget.JAVA_21.code())
+                .resolve("winery").resolve("0.1.0").resolve(JvmTarget.JAVA_25.code())
                 .resolve("foo-winery-0.1.0-testable.jar").toFile().exists());
         Assert.assertFalse(
                 projectPath.resolve("target").resolve("report").resolve("test_results.json").toFile().exists());
@@ -810,7 +954,7 @@ public class    BuildCommandTest extends BaseCommandTest {
         Assert.assertTrue(buildLog.contains("_org/validProjectWithEmptyBallerinaToml:0.1.0"));
         Assert.assertTrue(projectPath.resolve("target").resolve("cache").resolve("_org")
                 .resolve("validProjectWithEmptyBallerinaToml").resolve("0.1.0")
-                .resolve(JvmTarget.JAVA_21.code())
+                .resolve(JvmTarget.JAVA_25.code())
                 .resolve("_org-validProjectWithEmptyBallerinaToml-0.1.0.jar").toFile().exists());
     }
 
@@ -840,7 +984,7 @@ public class    BuildCommandTest extends BaseCommandTest {
     public void testDumpBuildTimeForPackage() throws IOException {
         Path projectPath = this.testResources.resolve("validApplicationProject");
         System.setProperty(USER_DIR_PROPERTY, projectPath.toString());
-        BuildCommand buildCommand = new BuildCommand(projectPath, printStream, printStream, false , true);
+        BuildCommand buildCommand = new BuildCommand(projectPath, printStream, printStream, false, true);
         new CommandLine(buildCommand).parseArgs();
         try {
             buildCommand.execute();
@@ -981,7 +1125,7 @@ public class    BuildCommandTest extends BaseCommandTest {
 
         Assert.assertEquals(buildLog, getOutput("build-project-with-dump-graph.txt"));
         Assert.assertTrue(projectPath.resolve("target").resolve("cache").resolve("foo")
-                .resolve("package_a").resolve("0.1.0").resolve(JvmTarget.JAVA_21.code())
+                .resolve("package_a").resolve("0.1.0").resolve(JvmTarget.JAVA_25.code())
                 .resolve("foo-package_a-0.1.0.jar").toFile().exists());
 
         ProjectUtils.deleteDirectory(projectPath.resolve("target"));
@@ -1011,7 +1155,7 @@ public class    BuildCommandTest extends BaseCommandTest {
 
         Assert.assertEquals(buildLog, getOutput("build-project-with-dump-raw-graphs.txt"));
         Assert.assertTrue(projectPath.resolve("target").resolve("cache").resolve("foo")
-                .resolve("package_a").resolve("0.1.0").resolve(JvmTarget.JAVA_21.code())
+                .resolve("package_a").resolve("0.1.0").resolve(JvmTarget.JAVA_25.code())
                 .resolve("foo-package_a-0.1.0.jar").toFile().exists());
 
         ProjectUtils.deleteDirectory(projectPath.resolve("target"));
@@ -1154,11 +1298,14 @@ public class    BuildCommandTest extends BaseCommandTest {
     public void testBuildProjectPrecompiledWithOlderDistWithoutStickyFlag(Boolean optimizeDependencyCompilation)
             throws IOException {
         Path projectPath = testResources.resolve("dep-dist-version-projects").resolve("preCompiledPackage");
-        replaceDependenciesTomlContent(projectPath, "**INSERT_DISTRIBUTION_VERSION_HERE**", "2201.5.0");
+        Path actualDependenciesToml = projectPath.resolve("Dependencies.toml");
+        Files.copy(projectPath.resolve("resources/Dependencies.toml"), actualDependenciesToml,
+                StandardCopyOption.REPLACE_EXISTING);
         System.setProperty(USER_DIR_PROPERTY, projectPath.toString());
+        replaceDependenciesTomlContent(projectPath, "**INSERT_DISTRIBUTION_VERSION_HERE**", "2201.5.0");
+        cleanTarget(projectPath);
         BuildCommand buildCommand = new BuildCommand(projectPath, printStream, printStream, false,
                 optimizeDependencyCompilation);
-
         new CommandLine(buildCommand).parseArgs();
         try {
             buildCommand.execute();
@@ -1176,7 +1323,6 @@ public class    BuildCommandTest extends BaseCommandTest {
         // Dependencies.toml should be updated to the latest minor versions.
         // depA:1.0.0 -> depA:1.1.0
         // depB:1.0.0 -> depB:1.1.0
-        Path actualDependenciesToml = projectPath.resolve("Dependencies.toml");
         Path expectedDependenciesToml = testResources.resolve("dep-dist-version-projects").resolve("expected-dep-tomls")
                 .resolve("old-dist-precomp-pkg-with-no-sticky.toml");
         Assert.assertTrue(actualDependenciesToml.toFile().exists());
@@ -1186,7 +1332,6 @@ public class    BuildCommandTest extends BaseCommandTest {
         replaceDependenciesTomlContent(projectPath, RepoUtils.getBallerinaShortVersion(),
                 "**INSERT_DISTRIBUTION_VERSION_HERE**");
         replaceDependenciesTomlContent(projectPath, "1.1.0", "1.0.0");
-        deleteDirectory(projectPath.resolve("target"));
     }
 
     @Test(description = "Build a project already built with an older distribution with sticky flag",
@@ -1194,8 +1339,12 @@ public class    BuildCommandTest extends BaseCommandTest {
     public void testBuildProjectPrecompiledWithOlderDistWithStickyFlag(Boolean optimizeDependencyCompilation)
             throws IOException {
         Path projectPath = testResources.resolve("dep-dist-version-projects").resolve("preCompiledPackage");
+        Path actualDependenciesToml = projectPath.resolve("Dependencies.toml");
+        Files.copy(projectPath.resolve("resources/Dependencies.toml"), actualDependenciesToml,
+                StandardCopyOption.REPLACE_EXISTING);
         replaceDependenciesTomlContent(projectPath, "**INSERT_DISTRIBUTION_VERSION_HERE**", "2201.5.0");
         System.setProperty(USER_DIR_PROPERTY, projectPath.toString());
+        cleanTarget(projectPath);
         BuildCommand buildCommand = new BuildCommand(projectPath, printStream, printStream, false,
                 optimizeDependencyCompilation);
 
@@ -1216,7 +1365,6 @@ public class    BuildCommandTest extends BaseCommandTest {
         // Dependencies should stick to the ones already in Dependencies.toml.
         // depA:1.0.0 -> depA:1.0.0
         // depB:1.0.0 -> depB:1.0.0
-        Path actualDependenciesToml = projectPath.resolve("Dependencies.toml");
         Path expectedDependenciesToml = testResources.resolve("dep-dist-version-projects").resolve("expected-dep-tomls")
                 .resolve("precomp-pkg-with-sticky.toml");
         Assert.assertTrue(actualDependenciesToml.toFile().exists());
@@ -1225,7 +1373,6 @@ public class    BuildCommandTest extends BaseCommandTest {
         // Revert the distribution version and dependency versions to the placeholder values
         replaceDependenciesTomlContent(projectPath, RepoUtils.getBallerinaShortVersion(),
                 "**INSERT_DISTRIBUTION_VERSION_HERE**");
-        deleteDirectory(projectPath.resolve("target"));
     }
 
     @Test(description = "Build a project already built with an U4 or older distribution without sticky flag",
@@ -1233,8 +1380,12 @@ public class    BuildCommandTest extends BaseCommandTest {
     public void testBuildProjectPrecompiledWithNoDistWithoutStickyFlag(Boolean optimizeDependencyCompilation)
             throws IOException {
         Path projectPath = testResources.resolve("dep-dist-version-projects").resolve("preCompiledPackage");
+        Path actualDependenciesToml = projectPath.resolve("Dependencies.toml");
+        Files.copy(projectPath.resolve("resources/Dependencies.toml"), actualDependenciesToml,
+                StandardCopyOption.REPLACE_EXISTING);
         replaceDependenciesTomlContent(
                 projectPath, "distribution-version = \"**INSERT_DISTRIBUTION_VERSION_HERE**\"", "");
+        cleanTarget(projectPath);
         System.setProperty(USER_DIR_PROPERTY, projectPath.toString());
         BuildCommand buildCommand = new BuildCommand(projectPath, printStream, printStream, false,
                 optimizeDependencyCompilation);
@@ -1256,7 +1407,6 @@ public class    BuildCommandTest extends BaseCommandTest {
         // Dependencies.toml should be updated to the latest minor versions.
         // depA:1.0.0 -> depA:1.1.0
         // depB:1.0.0 -> depB:1.1.0
-        Path actualDependenciesToml = projectPath.resolve("Dependencies.toml");
         Path expectedDependenciesToml = testResources.resolve("dep-dist-version-projects").resolve("expected-dep-tomls")
                 .resolve("old-dist-precomp-pkg-with-no-sticky.toml");
         Assert.assertTrue(actualDependenciesToml.toFile().exists());
@@ -1266,15 +1416,18 @@ public class    BuildCommandTest extends BaseCommandTest {
         replaceDependenciesTomlContent(projectPath, RepoUtils.getBallerinaShortVersion(),
                 "**INSERT_DISTRIBUTION_VERSION_HERE**");
         replaceDependenciesTomlContent(projectPath, "1.1.0", "1.0.0");
-        deleteDirectory(projectPath.resolve("target"));
     }
 
     @Test(description = "Build a project already built with U4 or older distribution with sticky flag",
             groups = {"proj-with-deps-update-policy"})
     public void testBuildProjectPrecompiledWithNoDistWithStickyFlag() throws IOException {
         Path projectPath = testResources.resolve("dep-dist-version-projects").resolve("preCompiledPackage");
+        Path actualDependenciesToml = projectPath.resolve("Dependencies.toml");
+        Files.copy(projectPath.resolve("resources/Dependencies.toml"), actualDependenciesToml,
+                StandardCopyOption.REPLACE_EXISTING);
         replaceDependenciesTomlContent(
                 projectPath, "distribution-version = \"**INSERT_DISTRIBUTION_VERSION_HERE**\"", "");
+        cleanTarget(projectPath);
         System.setProperty(USER_DIR_PROPERTY, projectPath.toString());
         BuildCommand buildCommand = new BuildCommand(projectPath, printStream, printStream, false);
 
@@ -1295,7 +1448,6 @@ public class    BuildCommandTest extends BaseCommandTest {
         // Dependencies should stick to the ones already in Dependencies.toml.
         // depA:1.0.0 -> depA:1.0.0
         // depB:1.0.0 -> depB:1.0.0
-        Path actualDependenciesToml = projectPath.resolve("Dependencies.toml");
         Path expectedDependenciesToml = testResources.resolve("dep-dist-version-projects").resolve("expected-dep-tomls")
                 .resolve("precomp-pkg-with-sticky.toml");
         Assert.assertTrue(actualDependenciesToml.toFile().exists());
@@ -1304,15 +1456,18 @@ public class    BuildCommandTest extends BaseCommandTest {
         // Revert the distribution version and dependency versions to the placeholder values
         replaceDependenciesTomlContent(projectPath, RepoUtils.getBallerinaShortVersion(),
                 "**INSERT_DISTRIBUTION_VERSION_HERE**");
-        deleteDirectory(projectPath.resolve("target"));
     }
 
     @Test(description = "Build a project already built with the current distribution without sticky flag",
             groups = {"proj-with-deps-update-policy"})
     public void testBuildProjectPrecompiledWithCurrentDistWithoutStickyFlag() throws IOException {
         Path projectPath = testResources.resolve("dep-dist-version-projects").resolve("preCompiledPackage");
+        Path actualDependenciesToml = projectPath.resolve("Dependencies.toml");
+        Files.copy(projectPath.resolve("resources/Dependencies.toml"), actualDependenciesToml,
+                StandardCopyOption.REPLACE_EXISTING);
         replaceDependenciesTomlContent(projectPath, "**INSERT_DISTRIBUTION_VERSION_HERE**",
                 RepoUtils.getBallerinaShortVersion());
+        cleanTarget(projectPath);
         System.setProperty(USER_DIR_PROPERTY, projectPath.toString());
         BuildCommand buildCommand = new BuildCommand(projectPath, printStream, printStream, false);
 
@@ -1329,7 +1484,6 @@ public class    BuildCommandTest extends BaseCommandTest {
         // Dependencies.toml should be updated to the latest patch versions.
         // depA:1.0.0 -> depA:1.0.1
         // depB:1.0.0 -> depB:1.0.1
-        Path actualDependenciesToml = projectPath.resolve("Dependencies.toml");
         Path expectedDependenciesToml = testResources.resolve("dep-dist-version-projects").resolve("expected-dep-tomls")
                 .resolve("curr-dist-precomp-pkg-with-no-sticky.toml");
         Assert.assertTrue(actualDependenciesToml.toFile().exists());
@@ -1339,15 +1493,18 @@ public class    BuildCommandTest extends BaseCommandTest {
         replaceDependenciesTomlContent(projectPath, RepoUtils.getBallerinaShortVersion(),
                 "**INSERT_DISTRIBUTION_VERSION_HERE**");
         replaceDependenciesTomlContent(projectPath, "1.0.1", "1.0.0");
-        deleteDirectory(projectPath.resolve("target"));
     }
 
     @Test(description = "Build a project already built with an older distribution with sticky flag",
             groups = {"proj-with-deps-update-policy"})
     public void testBuildProjectPrecompiledWithCurrentDistWithStickyFlag() throws IOException {
         Path projectPath = testResources.resolve("dep-dist-version-projects").resolve("preCompiledPackage");
+        Path actualDependenciesToml = projectPath.resolve("Dependencies.toml");
+        Files.copy(projectPath.resolve("resources/Dependencies.toml"), actualDependenciesToml,
+                StandardCopyOption.REPLACE_EXISTING);
         replaceDependenciesTomlContent(projectPath, "**INSERT_DISTRIBUTION_VERSION_HERE**",
                 RepoUtils.getBallerinaShortVersion());
+        cleanTarget(projectPath);
         System.setProperty(USER_DIR_PROPERTY, projectPath.toString());
         BuildCommand buildCommand = new BuildCommand(projectPath, printStream, printStream, false);
 
@@ -1364,7 +1521,6 @@ public class    BuildCommandTest extends BaseCommandTest {
         // Dependencies should stick to the ones already in Dependencies.toml.
         // depA:1.0.0 -> depA:1.0.0
         // depB:1.0.0 -> depB:1.0.0
-        Path actualDependenciesToml = projectPath.resolve("Dependencies.toml");
         Path expectedDependenciesToml = testResources.resolve("dep-dist-version-projects").resolve("expected-dep-tomls")
                 .resolve("precomp-pkg-with-sticky.toml");
         Assert.assertTrue(actualDependenciesToml.toFile().exists());
@@ -1373,7 +1529,6 @@ public class    BuildCommandTest extends BaseCommandTest {
         // Revert the distribution version and dependency versions to the placeholder values
         replaceDependenciesTomlContent(projectPath, RepoUtils.getBallerinaShortVersion(),
                 "**INSERT_DISTRIBUTION_VERSION_HERE**");
-        deleteDirectory(projectPath.resolve("target"));
     }
 
     @DataProvider(name = "toolPropertiesDiagnostics")
@@ -1599,7 +1754,6 @@ public class    BuildCommandTest extends BaseCommandTest {
 
     @Test(description = "Check GraalVM compatibility of build project")
     public void testGraalVMCompatibilityOfAnyProject() throws IOException {
-        // Project contains platform Java dependencies
         Path projectPath = this.testResources.resolve("validApplicationProject");
         System.setProperty(USER_DIR_PROPERTY, projectPath.toString());
         BuildCommand buildCommand = new BuildCommand(projectPath, printStream, printStream, false);
@@ -1730,11 +1884,244 @@ public class    BuildCommandTest extends BaseCommandTest {
         BuildCommand buildCommand = new BuildCommand(projectPath, printStream, printStream, false);
         // non-existing bal file
         new CommandLine(buildCommand);
+        buildCommand.execute();
+        Assert.assertEquals(readOutput().replace("\r", ""), getOutput("wp-wrong-path.txt"));
+    }
+
+    @Test(description = "Build workspace with build tool from root - verify two-phase execution order")
+    public void testWorkspaceWithBuildToolFromRoot() throws IOException {
+        Path projectPath = this.testResources.resolve("workspaces/wp-with-build-tool");
+        System.setProperty(USER_DIR_PROPERTY, projectPath.toString());
+        cleanTarget(projectPath);
+        BuildCommand buildCommand = new BuildCommand(projectPath, printStream, printStream, false);
+        new CommandLine(buildCommand);
         try {
             buildCommand.execute();
         } catch (BLauncherException e) {
-            Assert.assertEquals(readOutput().replace("\r", ""), getOutput("wp-wrong-path.txt"));
+            String failureLog = readOutput(true);
+            Assert.fail(failureLog + "\n error message: " + e.getDetailedMessages().get(0));
         }
+        Assert.assertEquals(readOutput().replace("\r", ""), getOutput("wp-with-build-tool.txt"));
+    }
+
+    @Test(description = "Build specific project in workspace with build tool - verify two-phase execution order")
+    public void testWorkspaceWithBuildToolSpecificProject() throws IOException {
+        Path projectRoot = this.testResources.resolve("workspaces/wp-with-build-tool");
+        System.setProperty(USER_DIR_PROPERTY, projectRoot.toString());
+        Path projectPath = projectRoot.resolve("app");
+        cleanTarget(projectPath);
+        BuildCommand buildCommand = new BuildCommand(projectPath, printStream, printStream, false);
+        new CommandLine(buildCommand);
+        try {
+            buildCommand.execute();
+        } catch (BLauncherException e) {
+            String failureLog = readOutput(true);
+            Assert.fail(failureLog + "\n error message: " + e.getDetailedMessages().get(0));
+        }
+        Assert.assertEquals(readOutput().replace("\r", ""), getOutput("wp-with-build-tool-app.txt"));
+    }
+
+    @Test(description = "Build workspace with consolidator")
+    public void testWorkspaceWithConsolidator() throws IOException {
+        Path projectPath = this.testResources.resolve("workspaces/wp-with-consolidator");
+        System.setProperty(USER_DIR_PROPERTY, projectPath.toString());
+        cleanTarget(projectPath);
+        BuildCommand buildCommand = new BuildCommand(projectPath, printStream, printStream, false);
+        new CommandLine(buildCommand);
+        try {
+            buildCommand.execute();
+        } catch (BLauncherException e) {
+            String failureLog = readOutput(true);
+            Assert.fail(failureLog + "\n error message: " + e.getDetailedMessages().get(0));
+        }
+        Assert.assertEquals(readOutput().replace("\r", ""), getOutput("wp-with-consolidator.txt"));
+    }
+
+    @Test(description = "Build consolidator workspace twice - second build should be up-to-date")
+    public void testWorkspaceWithConsolidatorUpToDate() throws IOException {
+        Path projectPath = this.testResources.resolve("workspaces/wp-with-consolidator");
+        System.setProperty(USER_DIR_PROPERTY, projectPath.toString());
+        cleanTarget(projectPath);
+
+        // First build
+        BuildCommand buildCommand = new BuildCommand(projectPath, printStream, printStream, false);
+        new CommandLine(buildCommand).parseArgs();
+        buildCommand.execute();
+        String firstBuildLog = readOutput(true);
+        Assert.assertEquals(firstBuildLog.replace("\r", ""),
+                getOutput("wp-with-consolidator.txt"));
+
+        // Second build (no changes)
+        buildCommand = new BuildCommand(projectPath, printStream, printStream, false);
+        new CommandLine(buildCommand).parseArgs();
+        buildCommand.execute();
+        String secondBuildLog = readOutput(true);
+        Assert.assertEquals(secondBuildLog.replace("\r", ""),
+                getOutput("wp-with-consolidator-up-to-date.txt"));
+    }
+
+    @Test(description = "Build consolidator workspace - modifying a dependency source invalidates cache")
+    public void testWorkspaceWithConsolidatorCacheInvalidation() throws IOException {
+        Path projectPath = this.testResources.resolve("workspaces/wp-with-consolidator");
+        System.setProperty(USER_DIR_PROPERTY, projectPath.toString());
+        cleanTarget(projectPath);
+
+        // First build
+        BuildCommand buildCommand = new BuildCommand(projectPath, printStream, printStream, false);
+        new CommandLine(buildCommand).parseArgs();
+        buildCommand.execute();
+        String firstBuildLog = readOutput(true);
+        Assert.assertEquals(firstBuildLog.replace("\r", ""),
+                getOutput("wp-with-consolidator.txt"));
+
+        // Modify a dependency source file
+        Path fooSource = projectPath.resolve("foo").resolve("lib.bal");
+        String originalContent = Files.readString(fooSource);
+        List<String> lines = Files.readAllLines(fooSource);
+        lines.add("// Modified to invalidate cache");
+        Files.write(fooSource, lines);
+
+        try {
+            // Second build after modification
+            buildCommand = new BuildCommand(projectPath, printStream, printStream, false);
+            new CommandLine(buildCommand).parseArgs();
+            buildCommand.execute();
+            String secondBuildLog = readOutput(true);
+            Assert.assertEquals(secondBuildLog.replace("\r", ""),
+                    getOutput("wp-with-consolidator-cache-invalidated.txt"));
+        } finally {
+            // Restore the original file for other tests
+            Files.writeString(fooSource, originalContent);
+        }
+    }
+
+    @Test(description = "Build consolidator workspace after deleting a dependency package source")
+    public void testWorkspaceWithConsolidatorDeleteDependency() throws IOException {
+        Path projectPath = this.testResources.resolve("workspaces/wp-with-consolidator-deleted-pkg");
+        System.setProperty(USER_DIR_PROPERTY, projectPath.toString());
+        cleanTarget(projectPath);
+
+        BuildCommand buildCommand = new BuildCommand(projectPath, printStream, printStream, false);
+        new CommandLine(buildCommand).parseArgs();
+        try {
+            buildCommand.execute();
+        } catch (BLauncherException e) {
+            String failureLog = readOutput(true).replace("\r", "");
+            Assert.assertEquals(failureLog, getOutput("wp-with-consolidator-dep-deleted.txt"));
+            return;
+        }
+        Assert.fail("Build should fail when dependency source is deleted");
+    }
+
+    @Test(description = "Build a project twice to test caching when Cloud.toml file is modified")
+    public void testCachingForCloudToml() throws IOException {
+        Path projectPath = this.testResources.resolve("projects-for-caching-tests/cachingProjectWithResources");
+        deleteDirectory(projectPath.resolve("target"));
+        System.setProperty(USER_DIR_PROPERTY, projectPath.toString());
+        BuildCommand buildCommand = new BuildCommand(projectPath, printStream, printStream, false);
+        new CommandLine(buildCommand).parseArgs();
+        buildCommand.execute();
+        String firstBuildLog = readOutput(true);
+        Assert.assertTrue(firstBuildLog.contains("cachingProjectWithResources.jar"));
+        Assert.assertFalse(firstBuildLog.contains("Generating executable (UP-TO-DATE)"),
+                "First build cannot be up-to-date");
+
+        // Second build
+        buildCommand = new BuildCommand(projectPath, printStream, printStream, false);
+        new CommandLine(buildCommand).parseArgs();
+        buildCommand.execute();
+        String secondBuildLog = readOutput(true);
+        Assert.assertTrue(secondBuildLog.contains("Generating executable (UP-TO-DATE)"),
+                "Second build is not up-to-date");
+
+        // Modify the Cloud.toml file
+        Path resourceFilePath = projectPath.resolve("Cloud.toml");
+        List<String> lines = Files.readAllLines(resourceFilePath);
+        lines.add("# Added a comment to invalidate cache");
+        Files.write(resourceFilePath, lines);
+
+        // Third build
+        buildCommand = new BuildCommand(projectPath, printStream, printStream, false);
+        new CommandLine(buildCommand).parseArgs();
+        buildCommand.execute();
+        String thirdBuildLog = readOutput(true);
+        Assert.assertTrue(thirdBuildLog.contains("cachingProjectWithResources.jar"));
+        Assert.assertFalse(thirdBuildLog.contains("Generating executable (UP-TO-DATE)"),
+                "Third build should not be up-to-date after modifying the Cloud.toml file");
+    }
+
+    @Test(description = "Build a project twice to test caching when resource files are modified")
+    public void testCachingForResourcesDir() throws IOException {
+        Path projectPath = this.testResources.resolve("projects-for-caching-tests/cachingProjectWithResources");
+        deleteDirectory(projectPath.resolve("target"));
+        System.setProperty(USER_DIR_PROPERTY, projectPath.toString());
+        BuildCommand buildCommand = new BuildCommand(projectPath, printStream, printStream, false);
+        new CommandLine(buildCommand).parseArgs();
+        buildCommand.execute();
+        String firstBuildLog = readOutput(true);
+        Assert.assertTrue(firstBuildLog.contains("cachingProjectWithResources.jar"));
+        Assert.assertFalse(firstBuildLog.contains("Generating executable (UP-TO-DATE)"),
+                "First build cannot be up-to-date");
+
+        // Second build
+        buildCommand = new BuildCommand(projectPath, printStream, printStream, false);
+        new CommandLine(buildCommand).parseArgs();
+        buildCommand.execute();
+        String secondBuildLog = readOutput(true);
+        Assert.assertTrue(secondBuildLog.contains("Generating executable (UP-TO-DATE)"),
+                "Second build is not up-to-date");
+
+        // Modify the resources/test.yaml file
+        Path resourceFilePath = projectPath.resolve("resources").resolve("test.yaml");
+        List<String> lines = Files.readAllLines(resourceFilePath);
+        lines.add("# Added a comment to invalidate cache");
+        Files.write(resourceFilePath, lines);
+
+        // Third build
+        buildCommand = new BuildCommand(projectPath, printStream, printStream, false);
+        new CommandLine(buildCommand).parseArgs();
+        buildCommand.execute();
+        String thirdBuildLog = readOutput(true);
+        Assert.assertTrue(thirdBuildLog.contains("cachingProjectWithResources.jar"));
+        Assert.assertFalse(thirdBuildLog.contains("Generating executable (UP-TO-DATE)"),
+                "Third build should not be up-to-date after modifying resource file");
+    }
+
+    @Test (description = "Build a project twice to test caching when generated files are modified")
+    public void testCachingForGeneratedDir() throws IOException {
+        Path projectPath = this.testResources.resolve("projects-for-caching-tests/cachingProjectWithGeneratedDir");
+        deleteDirectory(projectPath.resolve("target"));
+        System.setProperty(USER_DIR_PROPERTY, projectPath.toString());
+        BuildCommand buildCommand = new BuildCommand(projectPath, printStream, printStream, false);
+        new CommandLine(buildCommand).parseArgs();
+        buildCommand.execute();
+        String firstBuildLog = readOutput(true);
+        Assert.assertTrue(firstBuildLog.contains("cachingProjectWithGeneratedDir.jar"));
+        Assert.assertFalse(firstBuildLog.contains("Generating executable (UP-TO-DATE)"),
+                "First build cannot be up-to-date");
+
+        // Second build
+        buildCommand = new BuildCommand(projectPath, printStream, printStream, false);
+        new CommandLine(buildCommand).parseArgs();
+        buildCommand.execute();
+        String secondBuildLog = readOutput(true);
+        Assert.assertTrue(secondBuildLog.contains("Generating executable (UP-TO-DATE)"),
+                "Second build is not up-to-date");
+
+        // Modify the generated/config/config.bal file
+        Path resourceFilePath = projectPath.resolve("generated/config/config.bal");
+        List<String> lines = Files.readAllLines(resourceFilePath);
+        lines.add("// Added a comment to invalidate cache");
+        Files.write(resourceFilePath, lines);
+
+        // Third build
+        buildCommand = new BuildCommand(projectPath, printStream, printStream, false);
+        new CommandLine(buildCommand).parseArgs();
+        buildCommand.execute();
+        String thirdBuildLog = readOutput(true);
+        Assert.assertTrue(thirdBuildLog.contains("cachingProjectWithGeneratedDir.jar"));
+        Assert.assertFalse(thirdBuildLog.contains("Generating executable (UP-TO-DATE)"),
+                "Third build should not be up-to-date after modifying resource file");
     }
 
     @Test(description = "Build a project twice with the same flags and different flags")
@@ -1742,7 +2129,7 @@ public class    BuildCommandTest extends BaseCommandTest {
         String[] argsList1 = {
                 "--offline",
                 "--sticky",
-                // "--locking-mode=SOFT", // TODO: enable after fixing #42467
+                "--locking-mode=soft",
                 "--experimental",
                 "--optimize-dependency-compilation",
                 "--remote-management",
@@ -1751,7 +2138,7 @@ public class    BuildCommandTest extends BaseCommandTest {
 
         // Use the same flag that affects jar generation similarly in the consecutive builds
         for (String arg : argsList1) {
-            Path projectPath = this.testResources.resolve("buildAProjectTwice");
+            Path projectPath = this.testResources.resolve("projects-for-caching-tests/buildAProjectTwice");
             deleteDirectory(projectPath.resolve("target"));
             System.setProperty(USER_DIR_PROPERTY, projectPath.toString());
             BuildCommand buildCommand = new BuildCommand(projectPath, printStream, printStream, false);
@@ -1774,7 +2161,7 @@ public class    BuildCommandTest extends BaseCommandTest {
                 // Skip --offline since tests are always run offline
                 continue;
             }
-            Path projectPath = this.testResources.resolve("buildAProjectTwice");
+            Path projectPath = this.testResources.resolve("projects-for-caching-tests/buildAProjectTwice");
             deleteDirectory(projectPath.resolve("target"));
             System.setProperty(USER_DIR_PROPERTY, projectPath.toString());
             BuildCommand buildCommand = new BuildCommand(projectPath, printStream, printStream, false);
@@ -1807,7 +2194,7 @@ public class    BuildCommandTest extends BaseCommandTest {
 
         // Use different flags that doesn't affect jar generation in the consecutive builds
         for (String arg : argsList2) {
-            Path projectPath = this.testResources.resolve("buildAProjectTwice");
+            Path projectPath = this.testResources.resolve("projects-for-caching-tests/buildAProjectTwice");
             deleteDirectory(projectPath.resolve("target"));
             System.setProperty(USER_DIR_PROPERTY, projectPath.toString());
             BuildCommand buildCommand = new BuildCommand(projectPath, printStream, printStream, false);
@@ -1839,7 +2226,7 @@ public class    BuildCommandTest extends BaseCommandTest {
         };
 
         for (String arg : argsList3) {
-            Path projectPath = this.testResources.resolve("buildAProjectTwice");
+            Path projectPath = this.testResources.resolve("projects-for-caching-tests/buildAProjectTwice");
             deleteDirectory(projectPath.resolve("target"));
             System.setProperty(USER_DIR_PROPERTY, projectPath.toString());
             BuildCommand buildCommand = new BuildCommand(projectPath, printStream, printStream, false);
@@ -1859,7 +2246,7 @@ public class    BuildCommandTest extends BaseCommandTest {
 
     @Test(description = "Build a project after 24 hours of the last build")
     public void testBuildAProjectTwiceBeforeAfter24Hr() throws IOException {
-        Path projectPath = this.testResources.resolve("buildAProjectTwice");
+        Path projectPath = this.testResources.resolve("projects-for-caching-tests/buildAProjectTwice");
         System.setProperty(USER_DIR_PROPERTY, projectPath.toString());
         BuildCommand buildCommand = new BuildCommand(projectPath, printStream, printStream, false);
         cleanTarget(projectPath);
@@ -1904,7 +2291,7 @@ public class    BuildCommandTest extends BaseCommandTest {
 
     @Test(description = "Build a project with a new file within 24 hours of the last build")
     public void testBuildAProjectWithFileAddition() throws IOException {
-        Path projectPath = this.testResources.resolve("buildAProjectTwice");
+        Path projectPath = this.testResources.resolve("projects-for-caching-tests/buildAProjectTwice");
         deleteDirectory(projectPath.resolve("target"));
         System.setProperty(USER_DIR_PROPERTY, projectPath.toString());
         BuildCommand buildCommand = new BuildCommand(projectPath, printStream, printStream, false);
@@ -1935,7 +2322,7 @@ public class    BuildCommandTest extends BaseCommandTest {
 
     @Test(description = "Build a project with a new file within 24 hours of the last build")
     public void testBuildAProjectWithFileModification() throws IOException {
-        Path projectPath = this.testResources.resolve("buildAProjectTwice");
+        Path projectPath = this.testResources.resolve("projects-for-caching-tests/buildAProjectTwice");
         deleteDirectory(projectPath.resolve("target"));
         System.setProperty(USER_DIR_PROPERTY, projectPath.toString());
         BuildCommand buildCommand = new BuildCommand(projectPath, printStream, printStream, false);
@@ -1966,7 +2353,7 @@ public class    BuildCommandTest extends BaseCommandTest {
 
     @Test(description = "Build a project with no content change. The file is modified with same content")
     public void testBuildAProjectWithFileNoContentChange() throws IOException {
-        Path projectPath = this.testResources.resolve("buildAProjectTwice");
+        Path projectPath = this.testResources.resolve("projects-for-caching-tests/buildAProjectTwice");
         deleteDirectory(projectPath.resolve("target"));
         System.setProperty(USER_DIR_PROPERTY, projectPath.toString());
         BuildCommand buildCommand = new BuildCommand(projectPath, printStream, printStream, false);
@@ -1997,27 +2384,216 @@ public class    BuildCommandTest extends BaseCommandTest {
         Assert.assertFalse(secondBuildLog.contains("Generating executable (UP-TO-DATE)"));
     }
 
-    @Test(description = "Build a project twice with the pack command in the middle")
-    public void testBuildAProjectTwiceWithPackCommandMiddle() throws IOException {
-        Path projectPath = this.testResources.resolve("buildAProjectTwice");
-        deleteDirectory(projectPath.resolve("target"));
+    @Test(dataProvider = "differentUpdatePoliciesForFreshProject")
+    public void testDifferentUpdatePoliciesForFreshProject(String args, String fileName) throws IOException {
+        Path projectPath = this.testResources.resolve("projects-for-locking-modes/testLockingMode");
+        System.setProperty(USER_DIR_PROPERTY, projectPath.toString());
+        cleanTarget(projectPath);
+        // Delete dependencies.toml and the target/ from the project
+        Path depsTomlActual = projectPath.resolve("Dependencies.toml");
+        if (Files.exists(depsTomlActual)) {
+            Files.delete(depsTomlActual);
+        }
+        BuildCommand buildCommand = new BuildCommand(projectPath, printStream, printStream, false);
+        if (args.isEmpty()) {
+            new CommandLine(buildCommand).parseArgs();
+        } else {
+            new CommandLine(buildCommand).parseArgs(args);
+        }
+        try {
+            buildCommand.execute();
+        } catch (BLauncherException e) {
+            String buildLog = readOutput(true).replace("\r", "");
+            Assert.fail("Build failed with error: \n" + buildLog);
+        }
+
+        String buildLog = readOutput(true);
+        Assert.assertTrue(buildLog.contains("Generating executable"));
+
+        Path depsTomlExpected = projectPath.resolve("resources").resolve("Dependencies-" + fileName);
+        Assert.assertEquals(Files.readString(depsTomlActual, Charset.defaultCharset())
+                        .replace("**INSERT_DISTRIBUTION_VERSION_HERE**", RepoUtils.getBallerinaShortVersion())
+                        .replace("\r", ""),
+                Files.readString(depsTomlExpected, Charset.defaultCharset())
+                        .replace("**INSERT_DISTRIBUTION_VERSION_HERE**", RepoUtils.getBallerinaShortVersion())
+                        .replace("\r", ""));
+    }
+
+    @Test
+    public void testFreshProjectWithStickyInBallerinaToml() throws IOException {
+        Path projectPath = this.testResources.resolve("projects-for-locking-modes/testLockingModeStickyInToml");
+        System.setProperty(USER_DIR_PROPERTY, projectPath.toString());
+        cleanTarget(projectPath);
+        // Delete dependencies.toml from the project if exists
+        Path depsTomlActual = projectPath.resolve("Dependencies.toml");
+        if (Files.exists(depsTomlActual)) {
+            Files.delete(depsTomlActual);
+        }
+        BuildCommand buildCommand = new BuildCommand(projectPath, printStream, printStream, false);
+        new CommandLine(buildCommand).parseArgs();
+        try {
+            buildCommand.execute();
+        } catch (BLauncherException e) {
+            String buildLog = readOutput(true).replace("\r", "");
+            Assert.fail("Build failed with error: \n" + buildLog);
+        }
+
+        String buildLog = readOutput(true);
+        Assert.assertTrue(buildLog.contains("Generating executable"));
+
+        Path depsTomlExpected = projectPath.resolve("resources").resolve("Dependencies-hard.toml");
+        Assert.assertEquals(Files.readString(depsTomlActual, Charset.defaultCharset())
+                        .replace("**INSERT_DISTRIBUTION_VERSION_HERE**", RepoUtils.getBallerinaShortVersion())
+                        .replace("\r", ""),
+                Files.readString(depsTomlExpected, Charset.defaultCharset())
+                        .replace("**INSERT_DISTRIBUTION_VERSION_HERE**", RepoUtils.getBallerinaShortVersion())
+                        .replace("\r", ""));
+    }
+
+    @Test(dataProvider = "differentUpdatePolicies")
+    public void testDifferentUpdatePoliciesForExistingProject(String args, String fileName) throws IOException {
+        Path projectPath = this.testResources.resolve("projects-for-locking-modes/testLockingMode");
+        FileUtils.copyFile(projectPath.resolve("resources").resolve("Dependencies-existing-hard.toml").toFile(),
+                projectPath.resolve("Dependencies.toml").toFile(), StandardCopyOption.REPLACE_EXISTING);
+        replaceDependenciesTomlContent(projectPath, "**INSERT_DISTRIBUTION_VERSION_HERE**",
+                RepoUtils.getBallerinaShortVersion());
+        System.setProperty(USER_DIR_PROPERTY, projectPath.toString());
+        BuildCommand buildCommand = new BuildCommand(projectPath, printStream, printStream, false);
+        cleanTarget(projectPath);
+        if (args.isEmpty()) {
+            new CommandLine(buildCommand).parseArgs();
+        } else {
+            new CommandLine(buildCommand).parseArgs(args);
+        }
+        try {
+            buildCommand.execute();
+        } catch (BLauncherException e) {
+            String buildLog = readOutput(true);
+            Assert.fail("Build failed with error: \n" + buildLog);
+        }
+
+        String buildLog = readOutput(true);
+        Assert.assertTrue(buildLog.contains("Generating executable"));
+
+        Path depsTomlActual = projectPath.resolve("Dependencies.toml");
+        Path depsTomlExpected = projectPath.resolve("resources").resolve("Dependencies-existing-" + fileName);
+        Assert.assertEquals(Files.readString(depsTomlActual, Charset.defaultCharset()).replace("\r", ""),
+                Files.readString(depsTomlExpected, Charset.defaultCharset())
+                        .replace("**INSERT_DISTRIBUTION_VERSION_HERE**", RepoUtils.getBallerinaShortVersion())
+                        .replace("\r", ""));
+
+        // Delete dependencies.toml and the target/ from the project
+        Files.delete(depsTomlActual);
+    }
+
+    @Test(dataProvider = "differentUpdatePolicies")
+    public void testDifferentUpdatePoliciesForExistingProjectWithin24Hours(String args, String fileName)
+            throws IOException {
+        Path projectPath = this.testResources.resolve("projects-for-locking-modes/testLockingMode");
+        FileUtils.copyFile(projectPath.resolve("resources").resolve("Dependencies-existing-hard.toml").toFile(),
+                projectPath.resolve("Dependencies.toml").toFile(), StandardCopyOption.REPLACE_EXISTING);
+        replaceDependenciesTomlContent(projectPath, "**INSERT_DISTRIBUTION_VERSION_HERE**",
+                RepoUtils.getBallerinaShortVersion());
+        System.setProperty(USER_DIR_PROPERTY, projectPath.toString());
+        BuildCommand buildCommand = new BuildCommand(projectPath, printStream, printStream, false);
+        if (args.isEmpty()) {
+            new CommandLine(buildCommand).parseArgs();
+        } else {
+            new CommandLine(buildCommand).parseArgs(args);
+        }
+        try {
+            buildCommand.execute(); // build once to create the target/build file for the next run
+            Assert.assertTrue(Files.exists(projectPath.resolve("target").resolve(BUILD_FILE)));
+            buildCommand.execute();
+        } catch (BLauncherException e) {
+            String buildLog = readOutput(true).replace("\r", "");
+            Assert.fail("Build failed with error: \n" + buildLog);
+        }
+
+        String buildLog = readOutput(true);
+        Assert.assertTrue(buildLog.contains("Generating executable"));
+
+        Path depsTomlActual = projectPath.resolve("Dependencies.toml");
+        Path depsTomlExpected = projectPath.resolve("resources").resolve("Dependencies-existing-hard.toml");
+        Assert.assertEquals(Files.readString(depsTomlActual, Charset.defaultCharset()).replace("\r", ""),
+                Files.readString(depsTomlExpected, Charset.defaultCharset())
+                        .replace("**INSERT_DISTRIBUTION_VERSION_HERE**", RepoUtils.getBallerinaShortVersion())
+                        .replace("\r", ""));
+
+        // Delete dependencies.toml from the project
+        Files.delete(depsTomlActual);
+    }
+
+    @DataProvider(name = "differentUpdatePolicies")
+    public Object[][] provideDifferentUpdatePolicies() {
+        return new Object[][]{
+                {"--locking-mode=HARD", "hard.toml"},
+                {"--locking-mode=MEDIUM", "medium.toml"},
+                {"--locking-mode=soft", "soft.toml"},
+                {"", "medium.toml"}
+        };
+    }
+
+    @DataProvider(name = "differentUpdatePoliciesForFreshProject")
+    public Object[][] provideDifferentUpdatePoliciesForFreshProject() {
+        return new Object[][]{
+                {"--locking-mode=HARD", "hard.toml"},
+                {"--locking-mode=MEDIUM", "medium.toml"},
+                {"--locking-mode=soft", "soft.toml"},
+                {"", "soft.toml"}
+        };
+    }
+
+    @Test
+    public void testLockedModeWithFreshProject() throws IOException {
+        Path projectPath = this.testResources.resolve("projects-for-locking-modes/testLockingMode");
+        // Delete dependencies.toml and the target/ from the project if exists
+        Path depsToml = projectPath.resolve("Dependencies.toml");
+        if (Files.exists(depsToml)) {
+            Files.delete(depsToml);
+        }
+        cleanTarget(projectPath);
+
+        System.setProperty(USER_DIR_PROPERTY, projectPath.toString());
+        BuildCommand buildCommand = new BuildCommand(projectPath, printStream, printStream, false);
+        new CommandLine(buildCommand).parseArgs("--locking-mode=locked");
+        try {
+            buildCommand.execute();
+        } catch (BLauncherException e) {
+            String buildLog = readOutput(true);
+            Assert.assertEquals(buildLog.replace("\r", ""),
+                    getOutput("build-locked-mode-without-deps-toml.txt"));
+            return;
+        }
+        Assert.fail("Build should fail due to missing Dependencies.toml in locked mode");
+    }
+
+    @Test
+    public void testLockedModeWithNewImports() throws IOException {
+        Path projectPath = this.testResources.resolve("projects-for-locking-modes/testLockingMode");
         System.setProperty(USER_DIR_PROPERTY, projectPath.toString());
         BuildCommand buildCommand = new BuildCommand(projectPath, printStream, printStream, false);
         new CommandLine(buildCommand).parseArgs();
-        buildCommand.execute();
-        String firstBuildLog = readOutput(true);
-        PackCommand packCommand = new PackCommand(projectPath, printStream, printStream, false, true);
-        new CommandLine(packCommand).parseArgs();
-        packCommand.execute();
-        String middleBuildLog = readOutput(true);
-        buildCommand = new BuildCommand(projectPath, printStream, printStream, false);
-        new CommandLine(buildCommand).parseArgs();
-        buildCommand.execute();
-        String secondBuildLog = readOutput(true);
-        Assert.assertTrue(firstBuildLog.contains("Compiling source"));
-        Assert.assertFalse(firstBuildLog.contains("Compiling source (UP-TO-DATE)"));
-        Assert.assertTrue(middleBuildLog.contains("Compiling source"));
-        Assert.assertFalse(middleBuildLog.contains("Compiling source (UP-TO-DATE)"));
-        Assert.assertTrue(secondBuildLog.contains("Compiling source (UP-TO-DATE)"));
+        try {
+            buildCommand.execute();
+        } catch (BLauncherException e) {
+            String buildLog = readOutput(true);
+            Assert.fail("Build failed with error: \n" + buildLog);
+        }
+
+        Path depsTomlPath = projectPath.resolve("Dependencies.toml");
+        Assert.assertTrue(Files.exists(depsTomlPath));
+        cleanTarget(projectPath);
+        Assert.assertTrue(Files.notExists(projectPath.resolve(TARGET_DIR_NAME)));
+        new CommandLine(buildCommand).parseArgs("--locking-mode=locked");
+        try {
+            buildCommand.execute();
+        } catch (BLauncherException e) {
+            String buildLog = readOutput(true);
+            Assert.assertEquals(buildLog.replace("\r", ""),
+                    getOutput("build-locked-mode-with-new-imports.txt"));
+            return;
+        }
+        Assert.fail("Build should fail due to new imports in locked mode");
     }
 }
