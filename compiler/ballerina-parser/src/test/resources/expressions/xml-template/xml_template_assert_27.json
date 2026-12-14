@@ -254,7 +254,11 @@
                       ]
                     },
                     {
-                      "kind": "GT_TOKEN"
+                      "kind": "GT_TOKEN",
+                      "hasDiagnostics": true,
+                      "diagnostics": [
+                        "ERROR_CHAINED_RELATIONAL_OPERATORS"
+                      ]
                     },
                     {
                       "kind": "RAW_TEMPLATE_EXPRESSION",
