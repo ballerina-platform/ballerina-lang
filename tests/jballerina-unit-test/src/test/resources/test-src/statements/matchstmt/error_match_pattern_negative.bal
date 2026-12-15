@@ -131,3 +131,122 @@ function testNegative7() {
 function getCustomError() returns error {
     return error MyError1("Message", x = 2);
 }
+
+type MyError error<record {| string message?; |}>;
+
+function testNegative8(json j) returns string {
+    match j.kind {
+        "a" => {
+            return "A";
+        }
+        _ => {
+            return "B";
+        }
+        error(var _) => {
+            return "E";
+        }
+        "b" => {            // unreachable pattern
+            return "C";
+        }
+    }
+}
+
+// specific error type + _ does not make match exhaustive
+function testNegative9(json j) returns string { // this function must return a result
+    match j.kind {
+        "a" => {
+            return "A";
+        }
+        error MyError(var _) => {
+            return "MY-E";
+        }
+        _ => {
+            return "B";
+        }
+    }
+}
+
+// a guarded generic error pattern does not make match exhaustive
+function testNegative10(any|error e) returns string { // this function must return a result
+    match e {
+        error(var _) if false => {
+            return "ERR";
+        }
+        _ => {
+            return "OTHER";
+        }
+    }
+}
+
+// an error match pattern with a message constant does not match every error
+function testNegative11(int|error v) returns string { // this function must return a result
+    match v {
+        error("x") => {
+            return "X";
+        }
+        _ => {
+            return "B";
+        }
+    }
+}
+
+// same as above, with the wildcard before the error match pattern
+function testNegative12(int|error v) returns string { // this function must return a result
+    match v {
+        _ => {
+            return "B";
+        }
+        error("x") => {
+            return "X";
+        }
+    }
+}
+
+// an error match pattern with a named arg field pattern does not match every error
+function testNegative13(int|error v) returns string { // this function must return a result
+    match v {
+        error(_, code = 1) => {
+            return "E";
+        }
+        _ => {
+            return "B";
+        }
+    }
+}
+
+// an error match pattern with an error cause pattern does not match errors without a cause
+function testNegative14(int|error v) returns string { // this function must return a result
+    match v {
+        error(_, error(_)) => {
+            return "E";
+        }
+        _ => {
+            return "B";
+        }
+    }
+}
+
+// a wildcard cause pattern does not match errors with a cause
+function testNegative15(int|error v) returns string { // this function must return a result
+    match v {
+        error(_, _) => {
+            return "E";
+        }
+        _ => {
+            return "B";
+        }
+    }
+}
+
+function testNegative16(int|error v) returns int {
+    int x;
+    match v {
+        error("x") => {
+            x = 1;
+        }
+        _ => {
+            x = 2;
+        }
+    }
+    return x; // variable 'x' may not have been initialized
+}
