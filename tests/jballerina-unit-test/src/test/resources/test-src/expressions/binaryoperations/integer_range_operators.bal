@@ -462,6 +462,67 @@ type IsolatedIterable isolated object {
     };
 };
 
+const int MAX_INT = 9223372036854775807;
+const int MIN_INT = -9223372036854775807 - 1;
+
+function testClosedIntRangeEndingAtIntBounds() {
+    int[] arr = [];
+    foreach int i in (MAX_INT - 2) ... MAX_INT {
+        arr.push(i);
+    }
+    assertEquality(<int[]>[MAX_INT - 2, MAX_INT - 1, MAX_INT], arr);
+
+    arr.removeAll();
+    foreach int i in MAX_INT ... MAX_INT {
+        arr.push(i);
+    }
+    assertEquality(<int[]>[MAX_INT], arr);
+
+    arr.removeAll();
+    foreach int i in MIN_INT ... (MIN_INT + 1) {
+        arr.push(i);
+    }
+    assertEquality(<int[]>[MIN_INT, MIN_INT + 1], arr);
+
+    arr.removeAll();
+    foreach int i in MAX_INT ... (MAX_INT - 1) {
+        arr.push(i);
+    }
+    assertEquality(0, arr.length());
+
+    // `continue` must not skip the bound check.
+    arr.removeAll();
+    foreach int i in (MAX_INT - 2) ... MAX_INT {
+        if i == MAX_INT - 1 {
+            continue;
+        }
+        arr.push(i);
+    }
+    assertEquality(<int[]>[MAX_INT - 2, MAX_INT], arr);
+
+    int end = MAX_INT;
+    int count = 0;
+    foreach int _ in (end - 1) ... end {
+        count += 1;
+    }
+    assertEquality(2, count);
+
+    // The range as an iterable object, not desugared into a while loop.
+    object {
+        public isolated function iterator() returns object {
+            public isolated function next() returns record {|int value;|}?;
+        };
+    } range = (MAX_INT - 1) ... MAX_INT;
+    var iterator = range.iterator();
+    assertEquality(MAX_INT - 1, (<record {|int value;|}>iterator.next()).value);
+    assertEquality(MAX_INT, (<record {|int value;|}>iterator.next()).value);
+    assertEquality((), iterator.next());
+    assertEquality((), iterator.next());
+
+    int[] queried = from int i in (MAX_INT - 1) ... MAX_INT select i;
+    assertEquality(<int[]>[MAX_INT - 1, MAX_INT], queried);
+}
+
 function testIsolatednessOfRangeExprIterableAndIterator() {
     object {} a = 1 ... 2;
     assertTrue(a is object:Iterable);

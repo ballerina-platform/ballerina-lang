@@ -16,6 +16,9 @@
 
 import ballerina/lang.'object as lang_object;
 
+const int INT_MAX_VALUE = 9223372036854775807;
+const int INT_MIN_VALUE = -9223372036854775807 - 1;
+
 # Integer range expression is represented using `IterableIntegerRange` object.
 #
 # This type is created to have an Iterable object without having to expose actual
@@ -30,6 +33,7 @@ type IterableIntegerRange isolated object {
 # + iEnd - second expression on range expression
 # + iStep - step of range expression
 # + iCurrent - current cursor
+# + exhausted - whether the cursor has passed the last value that is in the int range
 public isolated class __IntRange {
 
     *IterableIntegerRange;
@@ -37,6 +41,7 @@ public isolated class __IntRange {
     private final int iEnd;
     private final int iStep;
     private int iCurrent;
+    private boolean exhausted = false;
 
     public isolated function init(int s, int e, int step = 1) {
         self.iStart = s;
@@ -48,6 +53,9 @@ public isolated class __IntRange {
     private isolated function hasNext() returns boolean {
         int currentVal;
         lock {
+            if self.exhausted {
+                return false;
+            }
             currentVal = self.iCurrent;
         }
         return self.iStep > 0 ? (self.iStart <= currentVal) && (currentVal <= self.iEnd) :
@@ -62,7 +70,15 @@ public isolated class __IntRange {
             record {|int value;|} nextVal;
             lock {
                 nextVal = {value : self.iCurrent};
-                self.iCurrent += self.iStep;
+                // Stop instead of overflowing when the next value would be outside the int range. That value
+                // would also be outside the range being iterated, since the end is an int.
+                boolean isLast = self.iStep > 0 ? self.iCurrent > INT_MAX_VALUE - self.iStep :
+                        self.iCurrent < INT_MIN_VALUE - self.iStep;
+                if isLast {
+                    self.exhausted = true;
+                } else {
+                    self.iCurrent += self.iStep;
+                }
             }
             return nextVal;
         }
