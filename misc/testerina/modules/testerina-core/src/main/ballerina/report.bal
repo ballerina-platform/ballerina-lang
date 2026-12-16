@@ -291,7 +291,7 @@ isolated function failedTestsReport(ReportData data) {
     }
     rerunJson[testOptions.getModuleName()] = moduleReport;
 
-    error? err = writeContent(filePath, rerunJson.toString());
+    error? err = writeContent(filePath, rerunJson.toJsonString());
     if err is error {
         println(err.message());
     }
@@ -312,7 +312,7 @@ function moduleStatusReport(ReportData data) {
     };
 
     error? err = writeContent(testOptions.getTargetPath() + "/" + CACHE_DIRECTORY + "/" + TESTS_CACHE_DIRECTORY
-                + "/" + testOptions.getModuleName() + "/" + MODULE_STATUS_JSON_FILE, output.toString());
+                + "/" + testOptions.getModuleName() + "/" + MODULE_STATUS_JSON_FILE, output.toJsonString());
     if err is error {
         println(err.message());
     }
@@ -325,7 +325,7 @@ function getPassedEntry(ResultData resultData) returns map<json> {
         "status": "PASSED"
     };
     if result.testType() == EVAL_TEST {
-        entry["evaluationSummary"] = replaceDoubleQuotesInEvaluationErrorMessage(result.getEvaluationSummary());
+        entry["evaluationSummary"] = result.getEvaluationSummary();
     }
     return entry;
 }
@@ -335,10 +335,10 @@ function getFailedEntry(ResultData resultData) returns map<json> {
     map<json> entry = {
         "name": escapeSpecialCharactersJson(result.fullName()),
         "status": "FAILURE",
-        "failureMessage": replaceDoubleQuotes(result.message())
+        "failureMessage": result.message()
     };
     if result.testType() == EVAL_TEST {
-        entry["evaluationSummary"] = replaceDoubleQuotesInEvaluationErrorMessage(result.getEvaluationSummary());
+        entry["evaluationSummary"] = result.getEvaluationSummary();
     }
     return entry;
 }
@@ -351,64 +351,7 @@ function getSkippedEntry(ResultData resultData) returns map<json> {
     };
 }
 
-function replaceDoubleQuotesInEvaluationErrorMessage(EvaluationSummary? eval) returns EvaluationSummary? {
-    if eval is () {
-        return;
-    }
-    EvaluationRuns evalRuns = eval.evaluationRuns;
-    if evalRuns is EvaluationRunWithoutDataSet[] {
-        EvaluationRunWithoutDataSet[] transformedRuns = [];
-        foreach var run in evalRuns {
-            string? errorMessage = run.errorMessage;
-            if errorMessage is string {
-                transformedRuns.push({id: run.id, errorMessage: replaceDoubleQuotes(errorMessage)});
-            } else {
-                transformedRuns.push(run);
-            }
-        }
-        return {
-            evaluationRuns: transformedRuns,
-            observedPassRate: eval.observedPassRate,
-            targetPassRate: eval.targetPassRate
-        };
-    }
-
-    if evalRuns is EvaluationRunWithDataSet[] {
-        EvaluationRunWithDataSet[] transformedRuns = [];
-        foreach var run in evalRuns {
-            EvaluationOutcome[] transformedOutcomes = [];
-            foreach EvaluationOutcome outcome in run.outcomes {
-                string? errorMessage = outcome.errorMessage;
-                if errorMessage is string {
-                    transformedOutcomes.push({id: outcome.id, errorMessage: replaceDoubleQuotes(errorMessage)});
-                } else {
-                    transformedOutcomes.push(outcome);
-                }
-            }
-            transformedRuns.push({outcomes: transformedOutcomes.cloneReadOnly(), id: run.id, passRate: run.passRate});
-        }
-        return {
-            evaluationRuns: transformedRuns,
-            observedPassRate: eval.observedPassRate,
-            targetPassRate: eval.targetPassRate
-        };
-    }
-    return;
-}
-
 function escapeSpecialCharactersJson(string name) returns string {
     string|error encodedName = escapeSpecialCharacters(name);
     return encodedName is string ? encodedName : name;
-}
-
-function replaceDoubleQuotes(string originalString) returns string {
-    string updatedString = "";
-    foreach string chr in originalString {
-        if chr == "\"" {
-            updatedString += "\\\"";
-        } else {
-            updatedString += chr;
-        }
-    }
-    return updatedString;
 }
