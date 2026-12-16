@@ -2812,6 +2812,14 @@ public class BallerinaParser extends AbstractParser {
                 }
         }
 
+        if (isInConditionalExpr && peek().kind == SyntaxKind.COLON_TOKEN) {
+            // No identifier follows the colon, so it is the colon of the conditional expression and not a
+            // qualified type reference. Recovering here inserts a missing xml-step token, which is then
+            // parsed as an xml step expression over the type test.
+            reportInvalidQualifierList(qualifiers);
+            return parseTypeDescStartWithPredeclPrefix(preDeclaredPrefix, qualifiers);
+        }
+
         Solution solution = recover(peek(), context);
 
         if (solution.action == Action.KEEP) {
