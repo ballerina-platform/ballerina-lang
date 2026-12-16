@@ -55,6 +55,11 @@ public class ConditionalExpressionTest extends AbstractExpressionsTest {
     }
 
     @Test
+    public void testTypeTestAsMiddleExprOfConditionalExpr() {
+        testFile("conditional-expr/conditional_expr_source_35.bal", "conditional-expr/conditional_expr_assert_35.json");
+    }
+
+    @Test
     public void testLetExprInConditionalExpr() {
         test("true ? let int z = 0 in z : let int y = 1 in y", "conditional-expr/conditional_expr_assert_31.json");
         test("true ? let int z = 0 in z:let int y = 1 in y", "conditional-expr/conditional_expr_assert_32.json");
