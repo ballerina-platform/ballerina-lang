@@ -105,7 +105,7 @@ public class JBallerinaBalaWriter extends BalaWriter {
 
             // Create the Package.json entry
             JsonObject newDependency = new JsonObject();
-            newDependency.addProperty(JarLibrary.KEY_PATH, entryPath.toString());
+            newDependency.addProperty(JarLibrary.KEY_PATH, convertPathSeperator(entryPath));
             if (jar.artifactId().isPresent() && jar.groupId().isPresent() && jar.version().isPresent()) {
                 newDependency.addProperty(JarLibrary.KEY_ARTIFACT_ID, jar.artifactId().get());
                 newDependency.addProperty(JarLibrary.KEY_GROUP_ID, jar.groupId().get());
@@ -159,7 +159,7 @@ public class JBallerinaBalaWriter extends BalaWriter {
                 Path entryPath = Path.of("compiler-plugin").resolve("libs").resolve(fileName);
                 // create a zip entry for each file
                 putZipEntry(balaOutputStream, entryPath, new FileInputStream(libPath.toString()));
-                compilerPluginLibPaths.add(entryPath.toString());
+                compilerPluginLibPaths.add(convertPathSeperator(entryPath));
             }
 
             CompilerPluginJson compilerPluginJson = new CompilerPluginJson(
@@ -208,7 +208,7 @@ public class JBallerinaBalaWriter extends BalaWriter {
                 Path entryPath = Path.of(TOOL).resolve(LIBS).resolve(fileName);
                 // create a zip entry for each file
                 putZipEntry(balaOutputStream, entryPath, new FileInputStream(libPath.toString()));
-                balToolLibPaths.add(entryPath.toString());
+                balToolLibPaths.add(convertPathSeperator(entryPath));
             }
 
         BalToolJson balToolJson = new BalToolJson(this.balToolToml.get().tool().getId(), balToolLibPaths);
