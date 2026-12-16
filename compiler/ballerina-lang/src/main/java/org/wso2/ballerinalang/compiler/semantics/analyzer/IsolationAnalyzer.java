@@ -1492,7 +1492,16 @@ public class IsolationAnalyzer extends BLangNodeVisitor {
             return;
         }
 
+        if (!isWorker) {
+            actionInvocationExpr.hasNonIsolatedArgs = !hasOnlyIsolatedReceiverAndArgs(actionInvocationExpr);
+        }
         analyzeInvocation(actionInvocationExpr);
+    }
+
+    private boolean hasOnlyIsolatedReceiverAndArgs(BLangInvocation.BLangActionInvocation actionInvocation) {
+        return (actionInvocation.expr == null || isIsolatedExpression(actionInvocation.expr)) &&
+                actionInvocation.requiredArgs.stream().allMatch(this::isIsolatedExpression) &&
+                actionInvocation.restArgs.stream().allMatch(this::isIsolatedExpression);
     }
 
     private boolean checkStrandAnnotationExists(List<BLangAnnotationAttachment> attachments, boolean inIsolatedFunc,

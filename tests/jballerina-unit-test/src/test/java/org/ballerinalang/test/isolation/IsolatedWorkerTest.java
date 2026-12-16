@@ -36,10 +36,13 @@ import org.testng.annotations.AfterClass;
 import org.testng.annotations.BeforeClass;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
+import org.wso2.ballerinalang.compiler.bir.model.BIRNode;
+import org.wso2.ballerinalang.compiler.bir.model.BIRTerminator;
 import org.wso2.ballerinalang.util.Lists;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import static org.ballerinalang.test.BAssertUtil.validateError;
 import static org.ballerinalang.test.BAssertUtil.validateWarning;
@@ -56,7 +59,11 @@ public class IsolatedWorkerTest {
     private CompileResult namedWorkerCompileResult;
     private CompileResult isolationInference1;
     private CompileResult isolationInference2;
+    private CompileResult nonIsolatedCallerCompileResult;
+    private BCompileUtil.BIRCompileResult nonIsolatedCallerBIR;
 
+    private static final String START_ACTION_IN_NON_ISOLATED_FUNCTION =
+            "test-src/isolated-workers/start_action_in_non_isolated_function.bal";
     private static final String ERROR_INVALID_ASYNC_INVOCATION_OF_NON_ISOLATED_FUNCTION_IN_ISOLATED_FUNCTION =
             "invalid start action calling a non-isolated function in an 'isolated' function";
     private static final String ERROR_INVALID_ACCESS_OF_NON_ISOLATED_EXPR_IN_ARGUMENT =
@@ -81,6 +88,8 @@ public class IsolatedWorkerTest {
                 "test-src/isolated-workers/isolation_inference_with_start_action.bal");
         isolationInference2 = BCompileUtil.compile(
                 "test-src/isolated-workers/isolation_inference_with_named_workers.bal");
+        nonIsolatedCallerCompileResult = BCompileUtil.compile(START_ACTION_IN_NON_ISOLATED_FUNCTION);
+        nonIsolatedCallerBIR = BCompileUtil.generateBIR(START_ACTION_IN_NON_ISOLATED_FUNCTION);
     }
 
     @Test(dataProvider = "functionsToTestIsolatedStartAction")
@@ -447,11 +456,74 @@ public class IsolatedWorkerTest {
         Assert.assertEquals(deprecationWarnRes.getWarnCount(), i);
     }
 
+    @Test(dataProvider = "startActionsWithSharedArgsInNonIsolatedFunction")
+    public void testStartActionWithSharedArgsInNonIsolatedFunction(String funcName) {
+        BRunUtil.invoke(nonIsolatedCallerCompileResult, funcName);
+    }
+
+    @DataProvider
+    public Object[] startActionsWithSharedArgsInNonIsolatedFunction() {
+        return new String[]{
+                "testStartIsolatedFunctionWithSharedArg",
+                "testStartInferredIsolatedFunctionWithSharedArg",
+                "testStartIsolatedMethodWithNonIsolatedReceiver",
+                "testStartIsolatedFunctionWithSharedRestArg",
+                "testStartInferredIsolatedFunctionWithSharedRecordList"
+        };
+    }
+
+    @Test(dataProvider = "strandThreadOfStartActionsInNonIsolatedFunction")
+    public void testStrandThreadOfStartActionInNonIsolatedFunction(String funcName, boolean expectThreadAny) {
+        BIRNode.BIRFunction function = nonIsolatedCallerBIR.getExpectedBIR().functions.stream()
+                .filter(birFunction -> birFunction.name.value.equals(funcName))
+                .findFirst()
+                .orElseThrow();
+        List<BIRTerminator.AsyncCall> asyncCalls = new ArrayList<>();
+        for (BIRNode.BIRBasicBlock basicBlock : function.basicBlocks) {
+            if (basicBlock.terminator instanceof BIRTerminator.AsyncCall asyncCall) {
+                asyncCalls.add(asyncCall);
+            }
+        }
+        Assert.assertEquals(asyncCalls.size(), 1, funcName);
+        Assert.assertEquals(hasStrandAnnotationWithThreadAny(asyncCalls.get(0)), expectThreadAny, funcName);
+    }
+
+    private static boolean hasStrandAnnotationWithThreadAny(BIRTerminator.AsyncCall asyncCall) {
+        for (BIRNode.BIRAnnotationAttachment annotation : asyncCall.annotAttachments) {
+            if (annotation instanceof BIRNode.BIRConstAnnotationAttachment constAnnotation &&
+                    "strand".equals(constAnnotation.annotTagRef.value) &&
+                    constAnnotation.annotValue.value instanceof Map<?, ?> fields &&
+                    fields.get("thread") instanceof BIRNode.ConstValue thread &&
+                    "any".equals(thread.value)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @DataProvider
+    public Object[][] strandThreadOfStartActionsInNonIsolatedFunction() {
+        return new Object[][]{
+                {"testStartIsolatedFunctionWithSharedArg", false},
+                {"testStartInferredIsolatedFunctionWithSharedArg", false},
+                {"testStartIsolatedMethodWithNonIsolatedReceiver", false},
+                {"testStartIsolatedFunctionWithSharedRestArg", false},
+                {"testStartInferredIsolatedFunctionWithSharedRecordList", false},
+                {"startNonIsolatedFunctionWithSharedArg", false},
+                {"startIsolatedFunctionWithIsolatedArgs", true},
+                {"startIsolatedFunctionWithNoArgs", true},
+                {"startIsolatedMethodWithIsolatedReceiver", true},
+                {"startIsolatedFunctionWithSharedArgAndStrandAnnotation", true}
+        };
+    }
+
     @AfterClass
     public void tearDown() {
         startActionCompileResult = null;
         namedWorkerCompileResult = null;
         isolationInference1 = null;
         isolationInference2 = null;
+        nonIsolatedCallerCompileResult = null;
+        nonIsolatedCallerBIR = null;
     }
 }

@@ -258,6 +258,8 @@ public class BLangInvocation extends BLangExpression implements InvocationNode {
 
         public boolean remoteMethodCall = false;
         public boolean invokedInsideTransaction = false;
+        // Spec 7.6: the receiver of a method call counts as an argument.
+        public boolean hasNonIsolatedArgs = false;
 
         public BLangActionInvocation() {
         }
