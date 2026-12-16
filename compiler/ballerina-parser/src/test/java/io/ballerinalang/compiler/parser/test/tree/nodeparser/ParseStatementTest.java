@@ -43,6 +43,13 @@ public class ParseStatementTest {
     }
 
     @Test
+    public void testEmptyTupleTypeVariableDecl() {
+        StatementNode stmtNode = NodeParser.parseStatement("[] d = [];");
+        Assert.assertEquals(stmtNode.kind(), SyntaxKind.LOCAL_VAR_DECL);
+        Assert.assertFalse(stmtNode.hasDiagnostics());
+    }
+
+    @Test
     public void testIfElseStmt() {
         String ifElseStmt = """
                 if (a < b) {
