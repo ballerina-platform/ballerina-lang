@@ -71,8 +71,7 @@ public final class XmlItem extends XmlValue implements BXmlItem {
     private QName name;
     private XmlSequence children;
     private final AttributeMapValueImpl attributes;
-    // Keep track of probable parents of xml element to detect probable cycles in xml.
-    private final List<WeakReference<XmlItem>> probableParents;
+    private Object probableParents;
 
     public XmlItem(QName name, XmlSequence children, boolean readonly) {
         this.name = name;
@@ -82,7 +81,6 @@ public final class XmlItem extends XmlValue implements BXmlItem {
         }
         attributes = new AttributeMapValueImpl(false);
         addDefaultNamespaceAttribute(name, attributes);
-        probableParents = new ArrayList<>();
         this.type = PredefinedTypes.TYPE_ELEMENT;
         this.type = readonly ? PredefinedTypes.TYPE_READONLY_ELEMENT : PredefinedTypes.TYPE_ELEMENT;
     }
@@ -102,7 +100,7 @@ public final class XmlItem extends XmlValue implements BXmlItem {
     }
 
     public XmlItem(QName name, boolean readonly) {
-        XmlSequence children = new XmlSequence(new ArrayList<>());
+        XmlSequence children = new XmlSequence(new ArrayList<>(0));
         this.name = name;
         this.children = children;
         for (BXml child : children.children) {
@@ -110,7 +108,6 @@ public final class XmlItem extends XmlValue implements BXmlItem {
         }
         attributes = new AttributeMapValueImpl(readonly);
         addDefaultNamespaceAttribute(name, attributes);
-        probableParents = new ArrayList<>();
 
         this.type = readonly ? PredefinedTypes.TYPE_READONLY_ELEMENT : PredefinedTypes.TYPE_ELEMENT;
     }
@@ -361,12 +358,38 @@ public final class XmlItem extends XmlValue implements BXmlItem {
     // xml literal syntax, or after ensuring the new xml tree is not cyclic.
     private void addParent(BXml child, XmlItem thisElem) {
         if (child.getNodeType() == ELEMENT) {
-            ((XmlItem) child).probableParents.add(new WeakReference<>(thisElem));
+            ((XmlItem) child).addProbableParent(thisElem);
         }
     }
 
+    @SuppressWarnings("unchecked")
+    private void addProbableParent(XmlItem parent) {
+        WeakReference<XmlItem> parentRef = new WeakReference<>(parent);
+        if (probableParents == null) {
+            probableParents = parentRef;
+        } else if (probableParents instanceof WeakReference<?> firstParentRef) {
+            List<WeakReference<XmlItem>> parents = new ArrayList<>(2);
+            parents.add((WeakReference<XmlItem>) firstParentRef);
+            parents.add(parentRef);
+            probableParents = parents;
+        } else {
+            ((List<WeakReference<XmlItem>>) probableParents).add(parentRef);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<WeakReference<XmlItem>> getProbableParents() {
+        if (probableParents == null) {
+            return List.of();
+        }
+        if (probableParents instanceof WeakReference<?> parentRef) {
+            return List.of((WeakReference<XmlItem>) parentRef);
+        }
+        return (List<WeakReference<XmlItem>>) probableParents;
+    }
+
     private void ensureAcyclicGraph(BXml newSubTree, XmlItem current) {
-        for (WeakReference<XmlItem> probableParentRef : current.probableParents) {
+        for (WeakReference<XmlItem> probableParentRef : current.getProbableParents()) {
             XmlItem parent = probableParentRef.get();
             // probable parent is the actual parent.
             if (parent.children.children.contains(current)) {
@@ -624,7 +647,14 @@ public final class XmlItem extends XmlValue implements BXmlItem {
         }
 
         XmlItem item = (XmlItem) removedItem;
-        for (Iterator<WeakReference<XmlItem>> iterator = item.probableParents.iterator(); iterator.hasNext();) {
+        if (item.probableParents instanceof WeakReference<?> parentRef) {
+            if (parentRef.get() == this) {
+                parentRef.clear();
+                item.probableParents = null;
+            }
+            return;
+        }
+        for (Iterator<WeakReference<XmlItem>> iterator = item.getProbableParents().iterator(); iterator.hasNext();) {
             WeakReference<XmlItem> probableParent = iterator.next();
             XmlItem parent = probableParent.get();
             if (parent == this) {
