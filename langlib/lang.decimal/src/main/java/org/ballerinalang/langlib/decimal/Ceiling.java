@@ -34,6 +34,10 @@ public class Ceiling {
     private Ceiling() {
     }
     public static BDecimal ceiling(BDecimal x) {
+        if (x.value().scale() <= 0) {
+            // Already an integer; expanding the exponent could exceed the 34-digit coefficient limit.
+            return x;
+        }
         return ValueCreator.createDecimalValue(x.value().setScale(0, RoundingMode.CEILING));
     }
 }
