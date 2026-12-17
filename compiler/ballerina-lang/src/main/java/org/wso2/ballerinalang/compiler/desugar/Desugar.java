@@ -884,10 +884,12 @@ public class Desugar extends BLangNodeVisitor {
             //
             // const string[] a = ["apple", "orange"];
             // const string[] b = a;
-            BLangType blangIntersection = (BLangIntersectionTypeNode) TreeBuilder.createIntersectionTypeNode();
-            blangIntersection.setBType(constSymbol.literalType);
-            blangIntersection.pos = constSymbol.literalType.tsymbol.pos;
-            createTypedescVariableForAnonType(blangIntersection);
+            //
+            // The literal type is anonymous, but if a type definition aliases the constant (e.g. `type T MAP;`),
+            // the type resolver names the literal type after that alias. The type definition then creates
+            // `$td$T`, so always use a generated name here to avoid a duplicate typedesc var.
+            BType literalType = constSymbol.literalType;
+            createTypedescVariable(literalType, literalType.tsymbol.pos, new Name(TYPEDESC + typedescCount++));
         }
 
         addTypeDescStmtsToInitFunction(initFunctionEnv, desugaredGlobalVarList, initFnBody);
@@ -898,6 +900,10 @@ public class Desugar extends BLangNodeVisitor {
     }
 
     private void createTypedescVariable(BType type, Location pos) {
+        createTypedescVariable(type, pos, generateTypedescVariableName(type));
+    }
+
+    private void createTypedescVariable(BType type, Location pos, Name name) {
         BType finalType = type;
         if ((Types.getReferredType(type).tag != TypeTags.INTERSECTION && this.env.enclPkg.typeDefinitions.stream()
                 .anyMatch(typeDef ->
@@ -908,7 +914,6 @@ public class Desugar extends BLangNodeVisitor {
             return;
         }
 
-        Name name = generateTypedescVariableName(type);
         if (type.tag == TypeTags.TYPEREFDESC) {
             BType referredType = ((BTypeReferenceType) type).referredType;
             int tag = referredType.tag;
