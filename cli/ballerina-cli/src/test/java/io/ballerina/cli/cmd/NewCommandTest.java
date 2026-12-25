@@ -1354,6 +1354,49 @@ public class NewCommandTest extends BaseCommandTest {
         Assert.assertTrue(buildLog.contains("Generating executable"), buildLog);
         System.setProperty(USER_DIR_PROPERTY, userHome); // Reset user.dir for other test cases
     }
+    @DataProvider(name = "workspaceManifests")
+    public Object[][] provideWorkspaceManifests() {
+        return new Object[][] {
+                // Empty array
+                {"ws-empty-array", "[workspace]\npackages = []\n", "[workspace]\npackages = [\"b\"]\n"},
+                // Trailing comma
+                {"ws-trailing-comma", "[workspace]\npackages = [\"a\",]\n",
+                        "[workspace]\npackages = [\"a\", \"b\"]\n"},
+                // Array over several lines
+                {"ws-multiline", "[workspace]\npackages = [\n    \"a\",\n    \"c\"\n]\n",
+                        "[workspace]\npackages = [\"a\", \"c\", \"b\"]\n"},
+                // Comment with brackets inside the array
+                {"ws-comment", "[workspace]\npackages = [\n    \"a\", # the [first] one\n]\n",
+                        "[workspace]\npackages = [\"a\", \"b\"]\n"},
+                // Package is already listed
+                {"ws-already-listed", "[workspace]\npackages = [\"b\"]\n", "[workspace]\npackages = [\"b\"]\n"},
+                {"ws-already-listed-dot", "[workspace]\npackages = [\"./b\"]\n",
+                        "[workspace]\npackages = [\"./b\"]\n"},
+                // No packages key, followed by another table
+                {"ws-no-packages-key", "[workspace]\n\n[build-options]\nobservabilityIncluded = true\n",
+                        "[workspace]\npackages = [\"b\"]\n\n[build-options]\nobservabilityIncluded = true\n"},
+        };
+    }
+
+    @Test(description = "Test new command adds the package to the workspace packages array exactly once",
+            dataProvider = "workspaceManifests")
+    public void testNewCommandInWorkspaceUpdatesPackagesArray(String workspaceName, String manifest,
+                                                              String expectedManifest) throws IOException {
+        Path workspaceDir = tmpDir.resolve(workspaceName);
+        Files.createDirectories(workspaceDir);
+        Path workspaceToml = workspaceDir.resolve(BALLERINA_TOML);
+        Files.writeString(workspaceToml, manifest);
+
+        String[] args = {workspaceDir.resolve("b").toString()};
+        NewCommand newCommand = new NewCommand(printStream, false);
+        new CommandLine(newCommand).parseArgs(args);
+        newCommand.execute();
+
+        Assert.assertTrue(Files.exists(workspaceDir.resolve("b").resolve(BALLERINA_TOML)));
+        Assert.assertEquals(Files.readString(workspaceToml).replace("\r", ""), expectedManifest);
+        Assert.assertTrue(ProjectPaths.isWorkspaceProjectRoot(workspaceDir));
+    }
+
     static class Copy extends SimpleFileVisitor<Path> {
         private final Path fromPath;
         private final Path toPath;

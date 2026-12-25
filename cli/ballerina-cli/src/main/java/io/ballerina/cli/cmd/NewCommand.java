@@ -31,6 +31,7 @@ import io.ballerina.projects.util.ProjectPaths;
 import io.ballerina.projects.util.ProjectUtils;
 import io.ballerina.toml.api.Toml;
 import io.ballerina.toml.semantic.TomlType;
+import io.ballerina.toml.semantic.ast.TomlKeyValueNode;
 import io.ballerina.toml.semantic.ast.TomlTableNode;
 import io.ballerina.toml.semantic.ast.TopLevelNode;
 import org.wso2.ballerinalang.util.RepoUtils;
@@ -46,8 +47,6 @@ import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 import static io.ballerina.cli.cmd.CommandUtil.DEFAULT_TEMPLATE;
 import static io.ballerina.cli.cmd.CommandUtil.balFilesExists;
@@ -378,14 +377,9 @@ public class NewCommand implements BLauncherCmd {
     }
 
     private void replacePackagesInWpBalToml(Toml toml, Path balTomlPath, String packagePath) throws IOException {
-        StringBuilder replacementStr = new StringBuilder();
         TomlTableNode tomlAstNode = toml.rootNode();
         TopLevelNode topLevelPkgNode = tomlAstNode.entries().get("workspace");
-        if (topLevelPkgNode == null || topLevelPkgNode.kind() != TomlType.TABLE) {
-            replacementStr.append("[workspace]\n");
-        }
-        TomlTableNode pkgNode = (TomlTableNode) topLevelPkgNode;
-        if (pkgNode == null) {
+        if (!(topLevelPkgNode instanceof TomlTableNode pkgNode)) {
             CommandUtil.printError(errStream, "error while parsing the 'workspace' table in " + balTomlPath,
                     null,
                     false);
@@ -394,24 +388,104 @@ public class NewCommand implements BLauncherCmd {
         }
 
         List<String> packages = getStringArrayFromTableNode(pkgNode, "packages");
-        replacementStr.append("packages = [");
+        Path newPackage = Path.of(packagePath).normalize();
         for (String pkg : packages) {
-            replacementStr.append("\"").append(pkg).append("\", ");
+            if (Path.of(pkg).normalize().equals(newPackage)) {
+                // The package is already a member of the workspace.
+                return;
+            }
         }
-        replacementStr.append("\"").append(packagePath).append("\"").append("]");
 
+        StringBuilder packagesArray = new StringBuilder("[");
+        for (String pkg : packages) {
+            packagesArray.append("\"").append(pkg).append("\", ");
+        }
+        packagesArray.append("\"").append(packagePath).append("\"").append("]");
+
+        // Edit the manifest where the TOML parser found the array rather than by matching the text, so that an empty
+        // array, a trailing comma, comments or line breaks in the array do not lead to a duplicate key. Only line
+        // numbers are taken from the parser, since its offsets leave out tokens it recovered from, such as a
+        // trailing comma.
         String content = Files.readString(balTomlPath);
-        Pattern pattern = Pattern.compile("packages\\s*=\\s*\\[\\s*(?:\"[^\"]*\"\\s*,\\s*)*\"[^\"]*\"\\s*]",
-                Pattern.DOTALL);
-        Matcher matcher = pattern.matcher(content);
         String modifiedContent;
-        if (matcher.find()) {
-            String existingStr = matcher.group();
-            modifiedContent = content.replace(existingStr, replacementStr);
+        TopLevelNode packagesNode = pkgNode.entries().get("packages");
+        if (packagesNode instanceof TomlKeyValueNode) {
+            int lineStart = lineStartOffset(content, packagesNode.location().lineRange().startLine().line());
+            int assign = content.indexOf('=', lineStart);
+            int arrayStart = assign == -1 ? -1 : content.indexOf('[', assign);
+            int arrayEnd = arrayStart == -1 ? -1 : findClosingBracket(content, arrayStart);
+            if (arrayEnd == -1) {
+                CommandUtil.printError(errStream, "unable to add the package to the 'packages' array in "
+                        + balTomlPath + ". Add \"" + packagePath + "\" to it manually.", null, false);
+                return;
+            }
+            modifiedContent = content.substring(0, arrayStart) + packagesArray + content.substring(arrayEnd + 1);
         } else {
-            modifiedContent = content + replacementStr;
+            // Add the key right after the [workspace] header, since appending it to the end of the file would put
+            // it in whichever table comes last.
+            int headerStart = lineStartOffset(content, pkgNode.location().lineRange().startLine().line());
+            int headerEnd = content.indexOf('\n', headerStart);
+            String packagesEntry = "packages = " + packagesArray;
+            if (headerEnd == -1) {
+                modifiedContent = content + "\n" + packagesEntry + "\n";
+            } else {
+                modifiedContent = content.substring(0, headerEnd + 1) + packagesEntry + "\n"
+                        + content.substring(headerEnd + 1);
+            }
         }
         Files.writeString(balTomlPath, modifiedContent, StandardOpenOption.TRUNCATE_EXISTING);
+    }
+
+    private static int lineStartOffset(String content, int line) {
+        int offset = 0;
+        for (int i = 0; i < line && offset != -1; i++) {
+            offset = content.indexOf('\n', offset);
+            if (offset != -1) {
+                offset++;
+            }
+        }
+        return offset == -1 ? content.length() : offset;
+    }
+
+    /**
+     * Returns the offset of the bracket that closes the TOML array opened at the given offset, skipping strings and
+     * comments, or -1 if the array is not closed.
+     */
+    private static int findClosingBracket(String content, int openBracket) {
+        int depth = 0;
+        for (int i = openBracket; i < content.length(); i++) {
+            char c = content.charAt(i);
+            switch (c) {
+                case '[' -> depth++;
+                case ']' -> {
+                    depth--;
+                    if (depth == 0) {
+                        return i;
+                    }
+                }
+                case '#' -> {
+                    int lineEnd = content.indexOf('\n', i);
+                    if (lineEnd == -1) {
+                        return -1;
+                    }
+                    i = lineEnd;
+                }
+                case '"', '\'' -> {
+                    int closingQuote = i + 1;
+                    while (closingQuote < content.length() && content.charAt(closingQuote) != c) {
+                        // Only basic strings have escapes.
+                        if (c == '"' && content.charAt(closingQuote) == '\\') {
+                            closingQuote++;
+                        }
+                        closingQuote++;
+                    }
+                    i = closingQuote;
+                }
+                default -> {
+                }
+            }
+        }
+        return -1;
     }
 
     private String getOrgName(Path workspaceRoot) throws IOException {
