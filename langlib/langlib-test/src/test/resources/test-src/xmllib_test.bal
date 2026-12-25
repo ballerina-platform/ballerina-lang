@@ -129,6 +129,23 @@ function testSetElementName() returns [xml, xml] {
     return [element1, element2];
 }
 
+function testSetElementNameOfClonedElement() returns error? {
+    'xml:Element x = xml `<a><b/></a>`;
+    'xml:Element y = check x.cloneWithType();
+    y.setName("q");
+    assertEquals(y.getName(), "q");
+    assertEquals(y.toString(), "<q><b/></q>");
+    assertEquals(x.toString(), "<a><b/></a>");
+
+    xml z = check x.cloneWithType();
+    if z is 'xml:Element {
+        z.setName("{http://www.ballerina-schema.io/schema}Elem");
+        assertEquals(z.toString(), "<Elem xmlns=\"http://www.ballerina-schema.io/schema\"><b/></Elem>");
+    } else {
+        panic error("expected an xml:Element");
+    }
+}
+
 function testGetChildren() returns xml {
     xml ch1  = catalog.getChildren().strip()[0];
     'xml:Element ch1e = <'xml:Element> ch1;

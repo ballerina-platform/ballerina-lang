@@ -45,6 +45,12 @@ public final class SetName {
             throw ErrorHelper.getRuntimeException(ErrorCodes.XML_FUNC_TYPE_ERROR, "setName", "element");
         }
 
+        // A singleton sequence containing an element (for example, the result of cloneWithType) is also an
+        // element, so update the element it wraps.
+        if (xmlVal.getNodeType() == XmlNodeType.SEQUENCE && xmlVal.size() == 1) {
+            xmlVal = xmlVal.getItem(0);
+        }
+
         try {
             if (xmlVal.getNodeType() == XmlNodeType.ELEMENT) {
                 QName newQName;

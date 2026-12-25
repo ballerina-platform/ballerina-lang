@@ -157,6 +157,11 @@ public class LangLibXMLTest {
     }
 
     @Test
+    public void testSetElementNameOfClonedElement() {
+        BRunUtil.invoke(compileResult, "testSetElementNameOfClonedElement");
+    }
+
+    @Test
     public void testGetChildren() {
         Object returns = BRunUtil.invoke(compileResult, "testGetChildren");
         assertEquals(returns.toString(), "<TITLE>Empire Burlesque</TITLE><ARTIST>Bob Dylan</ARTIST>");
