@@ -5324,6 +5324,19 @@ public class Desugar extends BLangNodeVisitor {
     //         $index$ = $index$ + 1;
     //         // code;
     //     }
+    //    A closed range (m ... n) can end at int:MAX_VALUE, so the index is only incremented while it is below
+    //    the upper bound, to avoid overflowing after yielding the last value,
+    //     int $index$ = m;
+    //     int $indexMax$ = n;
+    //     boolean $hasNext$ = $index$ <= $indexMax$;
+    //     while $hasNext$ {
+    //         int i = $index$;
+    //         $hasNext$ = $index$ < $indexMax$;
+    //         if $hasNext$ {
+    //             $index$ = $index$ + 1;
+    //         }
+    //         // code;
+    //     }
     // 2) Foreach over lists
     //     foreach float f in [1.0, 2.0, 3.0] {
     //         // code;
@@ -5341,12 +5354,14 @@ public class Desugar extends BLangNodeVisitor {
         BLangBlockStmt scopeBlock = ASTBuilderUtil.createBlockStmt(pos);
         if (foreach.collection.getKind() == NodeKind.BINARY_EXPR) {
             BLangBinaryExpr rangeExpr = (BLangBinaryExpr) foreach.collection;
-            OperatorKind comparisonOp =
-                    rangeExpr.opKind == OperatorKind.HALF_OPEN_RANGE ? OperatorKind.LESS_THAN : OperatorKind.LESS_EQUAL;
             Function<BLangVariableReference, BLangExpression> loopValueGenerator =
                     (BLangVariableReference indexVarRef) -> indexVarRef;
-            finishDesugarForeachToWhile(foreach, rangeExpr.lhsExpr, rangeExpr.rhsExpr, comparisonOp, loopValueGenerator,
-                    scopeBlock);
+            if (rangeExpr.opKind == OperatorKind.HALF_OPEN_RANGE) {
+                finishDesugarForeachToWhile(foreach, rangeExpr.lhsExpr, rangeExpr.rhsExpr, OperatorKind.LESS_THAN,
+                        loopValueGenerator, scopeBlock);
+            } else {
+                finishDesugarClosedRangeForeachToWhile(foreach, rangeExpr.lhsExpr, rangeExpr.rhsExpr, scopeBlock);
+            }
             return scopeBlock;
         }
         BSymbol listSymbol =
@@ -5406,6 +5421,55 @@ public class Desugar extends BLangNodeVisitor {
 
         BLangWhile whileLoop = ASTBuilderUtil.createWhile(pos, condition, whileBody);
         scopeBlock.addStatement(whileLoop);
+    }
+
+    private void finishDesugarClosedRangeForeachToWhile(BLangForeach foreach, BLangExpression indexInitVal,
+                                                        BLangExpression indexMaxVal, BLangBlockStmt scopeBlock) {
+        Location pos = foreach.pos;
+        BSymbol indexSymbol = addTemporaryVariableToScope(pos, "$index$", indexInitVal, symTable.intType, scopeBlock);
+        BSymbol indexMaxSymbol =
+                addTemporaryVariableToScope(pos, "$indexMax$", indexMaxVal, symTable.intType, scopeBlock);
+        BSymbol hasNextSymbol = addTemporaryVariableToScope(pos, "$hasNext$",
+                createIntComparison(pos, indexSymbol, indexMaxSymbol, OperatorKind.LESS_EQUAL), symTable.booleanType,
+                scopeBlock);
+
+        BLangBlockStmt whileBody = ASTBuilderUtil.createBlockStmt(pos);
+        whileBody.scope = foreach.body.scope;
+
+        VariableDefinitionNode loopValDef = foreach.variableDefinitionNode;
+        Location loopValPos = loopValDef.getPosition();
+        loopValDef.getVariable().setInitialExpression(ASTBuilderUtil.createVariableRef(loopValPos, indexSymbol));
+        whileBody.addStatement(loopValDef);
+
+        // Check whether the current value is the last one before incrementing, since the upper bound of a closed
+        // range can be int:MAX_VALUE.
+        BLangSimpleVarRef hasNextRef = ASTBuilderUtil.createVariableRef(pos, hasNextSymbol);
+        whileBody.addStatement(ASTBuilderUtil.createAssignmentStmt(pos, hasNextRef,
+                createIntComparison(pos, indexSymbol, indexMaxSymbol, OperatorKind.LESS_THAN)));
+
+        BLangBlockStmt incrementBody = ASTBuilderUtil.createBlockStmt(pos);
+        BLangSimpleVarRef indexRef = ASTBuilderUtil.createVariableRef(pos, indexSymbol);
+        incrementBody.addStatement(ASTBuilderUtil.createAssignmentStmt(pos, indexRef,
+                ASTBuilderUtil.createBinaryExpr(pos, ASTBuilderUtil.createVariableRef(pos, indexSymbol),
+                        ASTBuilderUtil.createLiteral(pos, symTable.intType, 1L), symTable.intType, OperatorKind.ADD,
+                        (BOperatorSymbol) symResolver.resolveBinaryOperator(OperatorKind.ADD, symTable.intType,
+                                symTable.intType))));
+        whileBody.addStatement(ASTBuilderUtil.createIfElseStmt(pos, ASTBuilderUtil.createVariableRef(pos,
+                hasNextSymbol), incrementBody, null));
+
+        whileBody.stmts.addAll(foreach.body.stmts);
+
+        BLangWhile whileLoop = ASTBuilderUtil.createWhile(pos, ASTBuilderUtil.createVariableRef(pos, hasNextSymbol),
+                whileBody);
+        scopeBlock.addStatement(whileLoop);
+    }
+
+    private BLangBinaryExpr createIntComparison(Location pos, BSymbol lhsSymbol, BSymbol rhsSymbol,
+                                                OperatorKind comparisonOp) {
+        return ASTBuilderUtil.createBinaryExpr(pos, ASTBuilderUtil.createVariableRef(pos, lhsSymbol),
+                ASTBuilderUtil.createVariableRef(pos, rhsSymbol), symTable.booleanType, comparisonOp,
+                (BOperatorSymbol) symResolver.resolveBinaryOperator(comparisonOp, symTable.intType,
+                        symTable.intType));
     }
 
     private BSymbol addTemporaryVariableToScope(Location pos, String name, BLangExpression initValue, BType type,

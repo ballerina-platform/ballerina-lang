@@ -189,6 +189,11 @@ public class IntegerRangeOperatorTest {
         BRunUtil.invoke(result, "testIntRangeWithHexIntLiterals");
     }
 
+    @Test(description = "Test closed int range that ends at int:MAX_VALUE or starts at int:MIN_VALUE")
+    public void testClosedIntRangeEndingAtIntBounds() {
+        BRunUtil.invoke(result, "testClosedIntRangeEndingAtIntBounds");
+    }
+
     @Test(description = "Test integer range operators with errors")
     public void testSubtractStmtNegativeCases() {
         Assert.assertEquals(negativeResult.getErrorCount(), 8);
