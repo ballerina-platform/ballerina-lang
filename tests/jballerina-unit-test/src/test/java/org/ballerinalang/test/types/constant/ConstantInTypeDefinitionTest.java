@@ -144,6 +144,27 @@ public class ConstantInTypeDefinitionTest {
         Assert.assertEquals(returns.toString(), "Ballerina rocks");
     }
 
+    @Test
+    public void testMapConstAlias() {
+        Object returns = BRunUtil.invoke(compileResult, "testMapConstAlias");
+        Assert.assertNotNull(returns);
+        Assert.assertEquals(returns.toString(), "{\"foo\":\"bar\"}");
+    }
+
+    @Test
+    public void testArrConstAlias() {
+        Object returns = BRunUtil.invoke(compileResult, "testArrConstAlias");
+        Assert.assertNotNull(returns);
+        Assert.assertEquals(returns.toString(), "[\"a\",\"b\"]");
+    }
+
+    @Test
+    public void testMapConstAliasBeforeConst() {
+        Object returns = BRunUtil.invoke(compileResult, "testMapConstAliasBeforeConst");
+        Assert.assertNotNull(returns);
+        Assert.assertEquals(returns.toString(), "{\"bar\":\"baz\"}");
+    }
+
     @AfterClass
     public void tearDown() {
         compileResult = null;
