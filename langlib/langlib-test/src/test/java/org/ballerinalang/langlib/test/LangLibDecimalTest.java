@@ -267,6 +267,11 @@ public class LangLibDecimalTest {
         };
     }
 
+    @Test(description = "Test decimal:floor and decimal:ceiling keep integral values with a positive exponent")
+    public void testFloorAndCeilingOfIntegralDecimalsWithPositiveExponent() {
+        BRunUtil.invoke(compileResult, "testFloorAndCeilingOfIntegralDecimalsWithPositiveExponent");
+    }
+
     @Test(dataProvider = "decimalCeilingValueProvider")
     public void testCeiling(BDecimal arg, String expected) {
         Object returns = BRunUtil.invoke(compileResult, "testCeiling", new Object[] {arg});

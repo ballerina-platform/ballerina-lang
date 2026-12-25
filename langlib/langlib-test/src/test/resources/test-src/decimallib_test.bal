@@ -626,6 +626,18 @@ function testAvg() {
     test:assertValueEqual("{ballerina}NumberOverflow", (<error>d).message());
 }
 
+function testFloorAndCeilingOfIntegralDecimalsWithPositiveExponent() {
+    decimal d = 1e40d;
+    test:assertValueEqual("1E+40", decimal:floor(d).toString());
+    test:assertValueEqual("1E+40", decimal:ceiling(d).toString());
+    test:assertValueEqual("1E+40", d.floor().toString());
+    test:assertValueEqual("1E+40", d.ceiling().toString());
+    test:assertValueEqual("1.5E+40", decimal:floor(1.5e40d).toString());
+    test:assertValueEqual("-1.5E+40", decimal:ceiling(-1.5e40d).toString());
+    test:assertValueEqual("9.999999999999999999999999999999999E+6144",
+            decimal:floor(9.999999999999999999999999999999999e6144d).toString());
+}
+
 function assertEquality(any|error expected, any|error actual) {
     if expected is anydata && actual is anydata && expected == actual {
         return;
