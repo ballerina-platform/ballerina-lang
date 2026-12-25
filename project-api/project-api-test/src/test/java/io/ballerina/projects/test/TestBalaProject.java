@@ -41,6 +41,7 @@ import io.ballerina.projects.ProjectKind;
 import io.ballerina.projects.ResolvedPackageDependency;
 import io.ballerina.projects.bala.BalaProject;
 import io.ballerina.projects.directory.BuildProject;
+import io.ballerina.projects.internal.BalaFiles;
 import io.ballerina.projects.internal.model.CompilerPluginDescriptor;
 import io.ballerina.projects.internal.model.Target;
 import io.ballerina.projects.repos.TempDirCompilationCache;
@@ -59,6 +60,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -449,6 +451,66 @@ public class TestBalaProject {
         } finally {
             TestUtils.deleteDirectory(testRoot.toFile());
         }
+    }
+
+    @Test(description = "tests that dependency paths with Windows separators in a bala's metadata are resolved")
+    public void testBalaWithWindowsSeparatorsInDependencyPaths() throws IOException {
+        Path testRoot = Files.createTempDirectory("bala-windows-separators-test");
+        try {
+            // A bala packed on Windows with an older distribution has '\\' in these paths.
+            String packageJson = "{"
+                    + "\"organization\":\"testorg\",\"name\":\"winpkg\",\"version\":\"0.1.0\","
+                    + "\"platform\":\"java25\","
+                    + "\"platformDependencies\":[{\"path\":\"platform\\\\java25\\\\lib.jar\","
+                    + "\"artifactId\":\"lib\",\"groupId\":\"testorg\",\"version\":\"1.0.0\"}]}";
+            String compilerPluginJson = "{"
+                    + "\"plugin_id\":\"win-plugin\",\"plugin_class\":\"io.testorg.Plugin\","
+                    + "\"dependency_paths\":[\"compiler-plugin\\\\libs\\\\plugin.jar\"]}";
+            String balToolJson = "{"
+                    + "\"tool_id\":\"wintool\","
+                    + "\"dependency_paths\":[\"tool\\\\libs\\\\tool.jar\"]}";
+
+            Path balaFile = testRoot.resolve("zip").resolve("testorg-winpkg-java25-0.1.0.bala");
+            Files.createDirectories(balaFile.getParent());
+            try (ZipOutputStream zipOut = new ZipOutputStream(Files.newOutputStream(balaFile))) {
+                writeEntry(zipOut, "package.json", packageJson);
+                writeEntry(zipOut, "platform/java25/lib.jar", "lib");
+                writeEntry(zipOut, "compiler-plugin/compiler-plugin.json", compilerPluginJson);
+                writeEntry(zipOut, "compiler-plugin/libs/plugin.jar", "plugin");
+                writeEntry(zipOut, "tool/bal-tool.json", balToolJson);
+                writeEntry(zipOut, "tool/libs/tool.jar", "tool");
+            }
+            assertDependencyPathsResolve(BalaFiles.createPackageManifest(balaFile));
+
+            Path balaDir = testRoot.resolve("dir");
+            Files.createDirectories(balaDir.resolve("platform").resolve("java25"));
+            Files.createDirectories(balaDir.resolve("compiler-plugin").resolve("libs"));
+            Files.createDirectories(balaDir.resolve("tool").resolve("libs"));
+            Files.writeString(balaDir.resolve("package.json"), packageJson);
+            Files.writeString(balaDir.resolve("platform").resolve("java25").resolve("lib.jar"), "lib");
+            Files.writeString(balaDir.resolve("compiler-plugin").resolve("compiler-plugin.json"), compilerPluginJson);
+            Files.writeString(balaDir.resolve("compiler-plugin").resolve("libs").resolve("plugin.jar"), "plugin");
+            Files.writeString(balaDir.resolve("tool").resolve("bal-tool.json"), balToolJson);
+            Files.writeString(balaDir.resolve("tool").resolve("libs").resolve("tool.jar"), "tool");
+            PackageManifest dirManifest = BalaFiles.createPackageManifest(balaDir);
+            assertDependencyPathsResolve(dirManifest);
+            Assert.assertEquals(dirManifest.platform("java25").dependencies().get(0).get("path"),
+                    "platform/java25/lib.jar");
+        } finally {
+            TestUtils.deleteDirectory(testRoot.toFile());
+        }
+    }
+
+    private static void assertDependencyPathsResolve(PackageManifest manifest) {
+        Assert.assertTrue(manifest.compilerPluginDescriptor().isPresent());
+        List<String> pluginDependencies = manifest.compilerPluginDescriptor().get().getCompilerPluginDependencies();
+        Assert.assertEquals(pluginDependencies.size(), 1);
+        Assert.assertTrue(Files.isRegularFile(Path.of(pluginDependencies.get(0))), pluginDependencies.get(0));
+
+        Assert.assertTrue(manifest.balToolDescriptor().isPresent());
+        List<String> toolDependencies = manifest.balToolDescriptor().get().getBalToolDependencies();
+        Assert.assertEquals(toolDependencies.size(), 1);
+        Assert.assertTrue(Files.isRegularFile(Path.of(toolDependencies.get(0))), toolDependencies.get(0));
     }
 
     private static void writeSingleEntryBala(Path zipPath, String entryName, String content) throws IOException {

@@ -392,12 +392,13 @@ public final class BalaFiles {
         }
         packageJson.getPlatformDependencies().forEach(dependency -> {
             if (!Objects.equals(PlatformLibraryScope.PROVIDED.getStringValue(), dependency.getScope())) {
-                Path libPath = balaPath.getParent().resolve(dependency.getPath());
+                String dependencyPath = toBalaEntryPath(dependency.getPath());
+                Path libPath = balaPath.getParent().resolve(dependencyPath);
                 if (!Files.exists(libPath)) {
-                    validateExtractionPath(balaPath.getParent(), libPath, dependency.getPath());
+                    validateExtractionPath(balaPath.getParent(), libPath, dependencyPath);
                     try {
                         Files.createDirectories(libPath.getParent());
-                        Files.copy(zipFileSystem.getPath(dependency.getPath()), libPath);
+                        Files.copy(zipFileSystem.getPath(dependencyPath), libPath);
                     } catch (IOException e) {
                         throw new ProjectException("Failed to extract platform dependency:" + libPath.getFileName(), e);
                     }
@@ -413,7 +414,8 @@ public final class BalaFiles {
             return;
         }
         List<String> dependencyLibPaths = new ArrayList<>();
-        compilerPluginJson.dependencyPaths().forEach(dependencyPath -> {
+        compilerPluginJson.dependencyPaths().forEach(path -> {
+            String dependencyPath = toBalaEntryPath(path);
             Path libPath = balaPath.getParent().resolve(dependencyPath).normalize();
             if (!Files.exists(libPath)) {
                 validateExtractionPath(balaPath.getParent(), libPath, dependencyPath);
@@ -441,7 +443,8 @@ public final class BalaFiles {
             return;
         }
         List<String> dependencyLibPaths = new ArrayList<>();
-        balToolJson.get().dependencyPaths().forEach(dependencyPath -> {
+        balToolJson.get().dependencyPaths().forEach(path -> {
+            String dependencyPath = toBalaEntryPath(path);
             Path libPath = balaPath.getParent().resolve(dependencyPath).normalize();
             if (!Files.exists(libPath)) {
                 validateExtractionPath(balaPath.getParent(), libPath, dependencyPath);
@@ -459,6 +462,17 @@ public final class BalaFiles {
             dependencyLibPaths.add(libPath.toString());
         });
         balToolJson.get().setDependencyPaths(dependencyLibPaths);
+    }
+
+    /**
+     * Returns a dependency path read from a bala's metadata with '/' as the separator. Balas packed on Windows with
+     * older distributions have '\\' in these paths, which is not a separator on other platforms.
+     *
+     * @param dependencyPath dependency path from package.json, compiler-plugin.json or bal-tool.json
+     * @return the path with '/' as the separator
+     */
+    private static String toBalaEntryPath(String dependencyPath) {
+        return dependencyPath.replace('\\', '/');
     }
 
     /**
@@ -489,7 +503,7 @@ public final class BalaFiles {
         }
         List<String> dependencyLibPaths = new ArrayList<>();
         compilerPluginJson.dependencyPaths().forEach(dependencyPath -> {
-            Path libPath = balaPath.resolve(dependencyPath);
+            Path libPath = balaPath.resolve(toBalaEntryPath(dependencyPath));
             dependencyLibPaths.add(libPath.toString());
         });
         compilerPluginJson.setDependencyPaths(dependencyLibPaths);
@@ -501,7 +515,7 @@ public final class BalaFiles {
         }
         List<String> dependencyLibPaths = new ArrayList<>();
         balToolJson.dependencyPaths().forEach(dependencyPath -> {
-            Path libPath = balaPath.resolve(dependencyPath);
+            Path libPath = balaPath.resolve(toBalaEntryPath(dependencyPath));
             dependencyLibPaths.add(libPath.toString());
         });
         balToolJson.setDependencyPaths(dependencyLibPaths);
@@ -560,7 +574,10 @@ public final class BalaFiles {
         if (packageJson.getPlatformDependencies() != null) {
             packageJson.getPlatformDependencies().forEach(dependency -> {
                 String jsonStr = gson.toJson(dependency);
-                platformDependencies.add(gson.fromJson(jsonStr, Map.class));
+                Map<String, Object> platformDependency = gson.fromJson(jsonStr, Map.class);
+                platformDependency.computeIfPresent("path",
+                        (key, path) -> path instanceof String pathStr ? toBalaEntryPath(pathStr) : path);
+                platformDependencies.add(platformDependency);
             });
         }
         if (packageJson.getGraalvmCompatible() != null) {

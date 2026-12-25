@@ -642,7 +642,7 @@ public abstract class BalaWriter {
 
     // Following function was put in to handle a bug in windows zipFileSystem
     // Refer https://bugs.openjdk.java.net/browse/JDK-8195141
-    private String convertPathSeperator(Path file) {
+    protected String convertPathSeperator(Path file) {
         if (file == null) {
             return null;
         } else {
