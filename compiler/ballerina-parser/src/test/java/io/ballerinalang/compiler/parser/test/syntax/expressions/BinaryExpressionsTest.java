@@ -31,6 +31,16 @@ public class BinaryExpressionsTest extends AbstractExpressionsTest {
     }
 
     @Test
+    public void testChainedRelationalExpression() {
+        test("a < b < c", "binary-expr/chained_relational_expr_assert_1.json");
+        test("a >= b <= c > d", "binary-expr/chained_relational_expr_assert_2.json");
+        test("a < b is int", "binary-expr/chained_relational_expr_assert_3.json");
+        test("a is int < b", "binary-expr/chained_relational_expr_assert_4.json");
+        test("(a < b) < c", "binary-expr/chained_relational_expr_assert_5.json");
+        test("a < b == c < d", "binary-expr/chained_relational_expr_assert_6.json");
+    }
+
+    @Test
     public void testSimpleShiftExpression() {
         test("a << b", "binary-expr/shift_expr_assert_1.json");
         test("a >> b ", "binary-expr/shift_expr_assert_2.json");
@@ -110,7 +120,7 @@ public class BinaryExpressionsTest extends AbstractExpressionsTest {
 
     @Test
     public void testComplexBinaryOpPrecedenceUpToEquality() {
-        test("a - b != c === d >= e + f * g < h", "binary-expr/binary_expr_op_precedence_assert_5.json");
+        test("a - b != c === d >= e + f * g == h", "binary-expr/binary_expr_op_precedence_assert_5.json");
     }
 
     @Test

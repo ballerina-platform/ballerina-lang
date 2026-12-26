@@ -33,7 +33,7 @@ public class IsExpressionTest extends AbstractExpressionsTest {
 
     @Test
     public void testIsExpr() {
-        test("3 is int is decimal", "is-expr/is_expr_assert_02.json");
+        test("(3 is int) is decimal", "is-expr/is_expr_assert_02.json");
     }
 
     @Test
