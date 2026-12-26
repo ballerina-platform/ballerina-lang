@@ -140,22 +140,22 @@ public class LocksInMainTest {
                 BCompileUtil.compile("test-src/lock/locks_in_worker_send_receive_negative.bal");
         assertEquals(compileResult.getErrorCount(), 6);
         BAssertUtil.validateError(compileResult, 0,
-                "using send action within the lock statement is not allowed to prevent possible deadlocks",
+                "using a send action within a lock statement is not allowed to prevent potential deadlock",
                 24, 13);
         BAssertUtil.validateError(compileResult, 1,
-                "using receive action within the lock statement is not allowed to prevent possible deadlocks",
+                "using a receive action within a lock statement is not allowed to prevent potential deadlock",
                 32, 21);
         BAssertUtil.validateError(compileResult, 2,
-                "using send action within the lock statement is not allowed to prevent possible deadlocks",
+                "using a send action within a lock statement is not allowed to prevent potential deadlock",
                 43, 9);
         BAssertUtil.validateError(compileResult, 4,
-                "using receive action within the lock statement is not allowed to prevent possible deadlocks",
+                "using a receive action within a lock statement is not allowed to prevent potential deadlock",
                 44, 22);
         BAssertUtil.validateError(compileResult, 5,
-                "using receive action within the lock statement is not allowed to prevent possible deadlocks",
+                "using a receive action within a lock statement is not allowed to prevent potential deadlock",
                 51, 19);
         BAssertUtil.validateError(compileResult, 6,
-                "using send action within the lock statement is not allowed to prevent possible deadlocks",
+                "using a send action within a lock statement is not allowed to prevent potential deadlock",
                 53, 13);
     }
 

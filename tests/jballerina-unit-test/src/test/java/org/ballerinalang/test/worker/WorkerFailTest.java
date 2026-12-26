@@ -41,12 +41,12 @@ public class WorkerFailTest {
         int index = 0;
         validateError(result, index++, sendNotAllowedError, 20, 13);
         validateError(result, index++, sendNotAllowedError, 24, 13);
-        validateError(result, index++, "using send action within the lock statement is not allowed to prevent " +
-                "possible deadlocks", 28, 13);
+        validateError(result, index++, "using a send action within a lock statement is not allowed to prevent " +
+                "potential deadlock", 28, 13);
         validateError(result, index++, receiveNotAllowedError, 66, 17);
         validateError(result, index++, receiveNotAllowedError, 70, 17);
-        validateError(result, index++, "using receive action within the lock statement is not allowed to prevent " +
-                "possible deadlocks", 74, 17);
+        validateError(result, index++, "using a receive action within a lock statement is not allowed to prevent " +
+                "potential deadlock", 74, 17);
         validateError(result, index++, receiveNotAllowedError, 79, 15);
         validateError(result, index++, receiveNotAllowedError, 81, 21);
         validateError(result, index++, receiveNotAllowedError, 93, 13);
