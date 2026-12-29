@@ -1006,6 +1006,55 @@ function functionWithCheckpanicInDoClause(1|2 val) returns [int, Error]? {
 }
 
 function fn(1|2 val) returns int|error => val == 1 ? 1 : error("error!");
+
+function testCheckInsideForeachAndOnFail() returns error? {
+    int[] items = [1, 2];
+    do {
+        if items.length() == 0 {
+            fail error("empty");
+        }
+        foreach int item in items {
+            _ = check mockOperation();
+        }
+    } on fail error e {
+        foreach int item in items {
+            _ = check mockOperation();
+        }
+    }
+}
+
+function testCheckInsideMatchAndOnFail() returns error? {
+    int[] items = [];
+    int[] onFailItems = [1, 2];
+    int selector = 0;
+    boolean onFailReached = false;
+    int count = 0;
+
+    match selector {
+        0 => {
+            if items.length() == 0 {
+                fail error("empty");
+            }
+        }
+        1 => {
+            foreach int item in items {
+                _ = check mockOperation();
+            }
+        }
+    } on fail error e {
+        onFailReached = true;
+        foreach int item in onFailItems {
+            _ = check mockOperation();
+            count += 1;
+        }
+    }
+    assertTrue(onFailReached);
+    assertEquality(2, count);
+}
+
+function mockOperation() returns error? {
+    return ();
+}
 //-------------------------------------------------------------------------------
 
 type AssertionError error;
