@@ -136,3 +136,36 @@ function testStringTypeWithoutType() returns StringTypeWithoutType {
     StringTypeWithoutType t = "Ballerina rocks";
     return t;
 }
+
+// -----------------------------------------------------------
+
+public const MAP = {"foo": "bar"};
+
+type MapConstAlias MAP;
+
+function testMapConstAlias() returns MapConstAlias {
+    MapConstAlias m = {"foo": "bar"};
+    return m;
+}
+
+// -----------------------------------------------------------
+
+const ARR = ["a", "b"];
+
+type ArrConstAlias ARR;
+
+function testArrConstAlias() returns ArrConstAlias {
+    ArrConstAlias t = ["a", "b"];
+    return t;
+}
+
+// -----------------------------------------------------------
+
+type MapConstAliasBeforeConst MAP2;
+
+const MAP2 = {"bar": "baz"};
+
+function testMapConstAliasBeforeConst() returns MapConstAliasBeforeConst {
+    MapConstAliasBeforeConst m = {"bar": "baz"};
+    return m;
+}
