@@ -186,8 +186,8 @@ public class BStreamType extends BType implements StreamType {
 
 
     private static final class BStreamTypeCache {
-        record Key(int constrainId, int completionId) { }
-        record Value(int typeId, TypeCheckCache cache) { }
+        record Key(long constrainId, long completionId) { }
+        record Value(long typeId, TypeCheckCache cache) { }
         private static final LoadingCache<Key, Value> CACHE = CacheFactory.createCache(
                 BStreamTypeCache::createNewValue);
 

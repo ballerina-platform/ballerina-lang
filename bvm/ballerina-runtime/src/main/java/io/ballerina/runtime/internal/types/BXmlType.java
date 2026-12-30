@@ -349,7 +349,7 @@ public class BXmlType extends BType implements XmlType, TypeWithShape {
             return cacheRW.computeIfAbsent(constraint, ignored -> TypeCheckFlyweightCache.init());
         }
 
-        private record TypeCheckFlyweight(int typeId, TypeCheckCache typeCheckCache) {
+        private record TypeCheckFlyweight(long typeId, TypeCheckCache typeCheckCache) {
 
         }
     }

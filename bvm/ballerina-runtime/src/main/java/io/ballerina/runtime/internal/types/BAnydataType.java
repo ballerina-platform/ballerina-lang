@@ -41,8 +41,8 @@ import io.ballerina.runtime.internal.values.RefValue;
 public class BAnydataType extends BUnionType implements AnydataType {
 
     private static final BasicTypeBitSet BASIC_TYPE;
-    private static final int TYPE_ID_RW = TypeIdSupplier.getReservedId();
-    private static final int TYPE_ID_RO = TypeIdSupplier.getReservedId();
+    private static final long TYPE_ID_RW = TypeIdSupplier.getReservedId();
+    private static final long TYPE_ID_RO = TypeIdSupplier.getReservedId();
     private static final TypeCheckCache TYPE_CHECK_CACHE_RW = TypeCheckCacheFactory.create();
     private static final TypeCheckCache TYPE_CHECK_CACHE_RO = TypeCheckCacheFactory.create();
     static {
