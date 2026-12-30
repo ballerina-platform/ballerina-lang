@@ -29,6 +29,6 @@ import io.ballerina.runtime.api.types.semtype.TypeCheckCache;
  * @param <E>            Definition type that is cached
  * @since 2201.12.0
  */
-public record TypeCheckCacheFlyweight<E extends Definition>(int typeId, TypeCheckCache typeCheckCache) {
+public record TypeCheckCacheFlyweight<E extends Definition>(long typeId, TypeCheckCache typeCheckCache) {
 
 }

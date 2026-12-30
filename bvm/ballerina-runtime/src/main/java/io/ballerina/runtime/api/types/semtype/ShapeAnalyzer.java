@@ -157,7 +157,7 @@ public class ShapeAnalyzer {
         return false;
     }
 
-    record InherentShapeTestKeys(int sourceTypeId, int targetTypeId) {
+    record InherentShapeTestKeys(long sourceTypeId, long targetTypeId) {
 
     }
 
