@@ -45,7 +45,7 @@ public abstract sealed class ImmutableSemType extends SemType implements Cacheab
     private Integer hashCode;
 
     private final TypeCheckCache typeCheckCache;
-    private final int typeId;
+    private final long typeId;
 
     ImmutableSemType(int all, int some, SubType[] subTypeData) {
         super(all, some, subTypeData);
@@ -111,15 +111,15 @@ public abstract sealed class ImmutableSemType extends SemType implements Cacheab
         typeCheckCache.cacheTypeCheckResult(other, result);
     }
 
-    public int typeId() {
+    public long typeId() {
         return typeId;
     }
 
     private static class TypeIdCache {
 
-        private static final Map<Integer, Integer> TYPE_ID_CACHE = new ConcurrentHashMap<>();
+        private static final Map<Integer, Long> TYPE_ID_CACHE = new ConcurrentHashMap<>();
 
-        public static int getTypeId(int all, int some) {
+        public static long getTypeId(int all, int some) {
             if (some != 0) {
                 return TypeIdSupplier.getAnonId();
             }

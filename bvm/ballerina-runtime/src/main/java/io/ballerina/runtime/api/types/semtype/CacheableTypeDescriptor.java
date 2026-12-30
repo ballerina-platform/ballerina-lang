@@ -45,5 +45,5 @@ public interface CacheableTypeDescriptor extends Type {
      */
     void cacheTypeCheckResult(CacheableTypeDescriptor other, boolean result);
 
-    int typeId();
+    long typeId();
 }
