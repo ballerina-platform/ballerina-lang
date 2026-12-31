@@ -744,7 +744,8 @@ public class DocModelTest {
         Assert.assertTrue(inlineRecordReturnFunc.get().returnParameters.get(0).type.memberTypes.get(0).isOptional,
                 "Inline record latitude field should be optional");
         Assert.assertEquals(inlineRecordReturnFunc.get().returnParameters.get(0).type.memberTypes.get(0).description,
-                "Latitude coordinate.\n", "Inline record latitude documentation should be preserved");
+                "Latitude coordinate." + System.lineSeparator(),
+                "Inline record latitude documentation should be preserved");
         Assert.assertEquals(inlineRecordReturnFunc.get().returnParameters.get(0).type.memberTypes.get(1).name,
                 "longitude");
         Assert.assertEquals(inlineRecordReturnFunc.get().returnParameters.get(0).type.memberTypes.get(1)
@@ -799,11 +800,11 @@ public class DocModelTest {
         Assert.assertEquals(latitude.get(StringUtils.fromString("name")).toString(), "latitude");
         Assert.assertEquals(latitude.get(StringUtils.fromString("isOptional")), true);
         Assert.assertEquals(latitude.get(StringUtils.fromString("description")).toString(),
-                "Latitude coordinate.\n");
+                "Latitude coordinate." + System.lineSeparator());
 
         BMap<BString, Object> longitude = (BMap<BString, Object>) members.get(1);
         Assert.assertEquals(longitude.get(StringUtils.fromString("description")).toString(),
-                "Longitude coordinate.\n");
+                "Longitude coordinate." + System.lineSeparator());
 
         BMap<BString, Object> precision = (BMap<BString, Object>) members.get(2);
         Assert.assertEquals(precision.get(StringUtils.fromString("name")).toString(), "precision");
