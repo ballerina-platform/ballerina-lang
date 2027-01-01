@@ -23,7 +23,7 @@ import io.ballerina.runtime.internal.types.semtype.CacheFactory;
 
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Use to get a unique id for a type. Multiple instances of the same type (Based on the {@code TypeIdentifier}) will get
@@ -41,17 +41,22 @@ public final class TypeIdSupplier {
     // Reserved Base   = 23 (total above)
     // Total Reserved  = 23 * (1 + 2 + 2) = 115 (2 for map and arrays per each)
     public static final int MAX_RESERVED_ID = 128;
-    private static final Map<TypeIdentifier, Integer> cache = CacheFactory.createCachingHashMap();
-    private static final AtomicInteger nextNamedId = new AtomicInteger(MAX_RESERVED_ID);
-    private static final AtomicInteger nextReservedId = new AtomicInteger(0);
-    private static final AtomicInteger nextAnonId = new AtomicInteger(-2);
+    private static final Map<TypeIdentifier, Long> cache = CacheFactory.createCachingHashMap();
+    private static final AtomicLong nextNamedId = new AtomicLong(MAX_RESERVED_ID);
+    private static final AtomicLong nextReservedId = new AtomicLong(0);
+    // Anonymous types can be created on each execution of an expression (e.g. typeof), so unlike other ids the
+    // number of anonymous ids grows with the work done by the program. This is why ids are long: an
+    // int counter runs out in ~11 hours when using 54,000 ids per second, whereas the
+    // 2^63 ids we have here will last ~5.4 million years at the same rate (~292 years even at a billion ids per
+    // second). Counter starts again when the JVM restarts, so we don't expect to ever exhaust it.
+    private static final AtomicLong nextAnonId = new AtomicLong(-2);
     private static final AtomicBoolean reservedIdsExhausted = new AtomicBoolean(false);
 
     private TypeIdSupplier() {
 
     }
 
-    public static int namedId(TypeIdentifier id) {
+    public static long namedId(TypeIdentifier id) {
         if (id.avoidCaching()) {
             return getAnonId();
         }
@@ -64,13 +69,13 @@ public final class TypeIdSupplier {
         return newId;
     }
 
-    public static int getReservedId() {
+    public static long getReservedId() {
         // This can happen if there are a lot of maps and arrays with reserved ids (T[][][][]). In that case we will
         // gracefully overflow to named ids.
         if (reservedIdsExhausted.get()) {
             return getNamedId();
         }
-        int id = nextReservedId.getAndIncrement();
+        long id = nextReservedId.getAndIncrement();
         if (id >= MAX_RESERVED_ID) {
             reservedIdsExhausted.set(true);
             return getNamedId();
@@ -78,17 +83,25 @@ public final class TypeIdSupplier {
         return id;
     }
 
-    public static int getNamedId() {
-        assert nextNamedId.get() < Integer.MAX_VALUE - 1;
-        return nextNamedId.getAndIncrement();
+    public static long getNamedId() {
+        long id = nextNamedId.getAndIncrement();
+        // Non-negative ids must always fit in an int, since they can be used as array indices.
+        if (id > Integer.MAX_VALUE) {
+            throw new IllegalStateException("Named type ids exhausted");
+        }
+        return id;
     }
 
-    public static int getAnonId() {
-        assert nextAnonId.get() > Integer.MIN_VALUE + 1;
-        return nextAnonId.getAndDecrement();
+    public static long getAnonId() {
+        long id = nextAnonId.getAndDecrement();
+        // If the counter wraps around, ids become positive and will be treated as named ids.
+        if (!isAnon(id)) {
+            throw new IllegalStateException("Anonymous type ids exhausted");
+        }
+        return id;
     }
 
-    public static IdKind kind(int id) {
+    public static IdKind kind(long id) {
         if (id < 0) {
             return IdKind.UNNAMED;
         }
@@ -104,7 +117,7 @@ public final class TypeIdSupplier {
         UNNAMED
     }
 
-    public static boolean isAnon(int id) {
+    public static boolean isAnon(long id) {
         return id < 0;
     }
 }

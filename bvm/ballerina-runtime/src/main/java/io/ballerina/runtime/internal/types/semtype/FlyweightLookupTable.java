@@ -23,7 +23,7 @@ import io.ballerina.runtime.api.types.semtype.Definition;
 import io.ballerina.runtime.internal.types.TypeIdSupplier;
 
 import java.util.Map;
-import java.util.function.IntFunction;
+import java.util.function.LongFunction;
 
 /**
  * Non uniform lookup table for {@code TypeCheckFlyweightStore}.
@@ -34,18 +34,18 @@ import java.util.function.IntFunction;
 @SuppressWarnings("rawtypes")
 public class FlyweightLookupTable<E extends Definition> {
 
-    private final IntFunction<TypeCheckCacheFlyweight<E>> createFn;
-    private final LoadingCache<Integer, TypeCheckCacheFlyweight<E>> unnamedTypeCache;
-    private final Map<Integer, TypeCheckCacheFlyweight<E>> namedTypeCache = CacheFactory.createCachingHashMap();
+    private final LongFunction<TypeCheckCacheFlyweight<E>> createFn;
+    private final LoadingCache<Long, TypeCheckCacheFlyweight<E>> unnamedTypeCache;
+    private final Map<Long, TypeCheckCacheFlyweight<E>> namedTypeCache = CacheFactory.createCachingHashMap();
     private final TypeCheckCacheFlyweight[] reservedLAT;
 
-    public FlyweightLookupTable(IntFunction<TypeCheckCacheFlyweight<E>> createFn) {
+    public FlyweightLookupTable(LongFunction<TypeCheckCacheFlyweight<E>> createFn) {
         this.createFn = createFn;
         this.unnamedTypeCache = CacheFactory.createCache(createFn::apply);
         this.reservedLAT = new TypeCheckCacheFlyweight[TypeIdSupplier.MAX_RESERVED_ID];
     }
 
-    public TypeCheckCacheFlyweight<E> get(int typeId) {
+    public TypeCheckCacheFlyweight<E> get(long typeId) {
         return switch (TypeIdSupplier.kind(typeId)) {
             case RESERVED -> getReserved(typeId);
             case NAMED -> getNamed(typeId);
@@ -54,20 +54,23 @@ public class FlyweightLookupTable<E extends Definition> {
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})
-    private TypeCheckCacheFlyweight<E> getReserved(int typeId) {
-        TypeCheckCacheFlyweight o = reservedLAT[typeId];
+    private TypeCheckCacheFlyweight<E> getReserved(long typeId) {
+        assert typeId >= 0 && typeId < TypeIdSupplier.MAX_RESERVED_ID : "Not a reserved type id: " + typeId;
+        // This always succeeds since we get here only for reserved ids, which are in the range [0, MAX_RESERVED_ID).
+        int index = Math.toIntExact(typeId);
+        TypeCheckCacheFlyweight o = reservedLAT[index];
         if (o == null) {
             o = createFn.apply(typeId);
-            reservedLAT[typeId] = o;
+            reservedLAT[index] = o;
         }
         return (TypeCheckCacheFlyweight<E>) o;
     }
 
-    private TypeCheckCacheFlyweight<E> getUnnamed(int typeId) {
+    private TypeCheckCacheFlyweight<E> getUnnamed(long typeId) {
         return unnamedTypeCache.get(typeId);
     }
 
-    private TypeCheckCacheFlyweight<E> getNamed(int typeId) {
+    private TypeCheckCacheFlyweight<E> getNamed(long typeId) {
         var cached = namedTypeCache.get(typeId);
         if (cached != null) {
             return cached;
