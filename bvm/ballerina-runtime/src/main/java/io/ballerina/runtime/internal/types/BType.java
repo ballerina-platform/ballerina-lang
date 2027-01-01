@@ -57,7 +57,7 @@ public abstract non-sealed class BType extends SemType
     private Type cachedImpliedType = null;
     private volatile SemType cachedSemType = null;
     protected TypeCheckCache typeCheckCache;
-    protected int typeId;
+    protected long typeId;
 
     protected BType(String typeName, Module pkg, Class<? extends Object> valueClass, boolean initializeCache) {
         this.typeName = typeName;
@@ -331,7 +331,7 @@ public abstract non-sealed class BType extends SemType
     }
 
     @Override
-    public int typeId() {
+    public long typeId() {
         return this.typeId;
     }
 }

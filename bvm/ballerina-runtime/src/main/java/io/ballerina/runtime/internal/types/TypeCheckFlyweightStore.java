@@ -40,8 +40,8 @@ class TypeCheckFlyweightStore<E extends Definition> {
 
     private final FlyweightLookupTable<E> cacheRW = new FlyweightLookupTable<>(this::create);
 
-    private TypeCheckCacheFlyweight<E> create(int constraintId) {
-        int typeId = switch (TypeIdSupplier.kind(constraintId)) {
+    private TypeCheckCacheFlyweight<E> create(long constraintId) {
+        long typeId = switch (TypeIdSupplier.kind(constraintId)) {
             case RESERVED -> TypeIdSupplier.getReservedId();
             case NAMED -> TypeIdSupplier.getNamedId();
             case UNNAMED -> TypeIdSupplier.getAnonId();
@@ -51,7 +51,7 @@ class TypeCheckFlyweightStore<E extends Definition> {
     }
 
     private TypeCheckCacheFlyweight<E> create() {
-        int typeId = TypeIdSupplier.getAnonId();
+        long typeId = TypeIdSupplier.getAnonId();
         TypeCheckCache typeCheckCache = TypeCheckCacheFactory.create();
         return new TypeCheckCacheFlyweight<>(typeId, typeCheckCache);
     }

@@ -31,15 +31,15 @@ import java.util.Map;
 public class TypeCheckCache {
 
     private static final int MAX_CAPACITY = 1024;
-    private final Map<Integer, Boolean> cache = new HashMap<>();
+    private final Map<Long, Boolean> cache = new HashMap<>();
 
     public Boolean cachedTypeCheckResult(CacheableTypeDescriptor other) {
-        int targetTypeId = other.typeId();
+        long targetTypeId = other.typeId();
         return cache.get(targetTypeId);
     }
 
     public void cacheTypeCheckResult(CacheableTypeDescriptor other, boolean result) {
-        int targetTypeId = other.typeId();
+        long targetTypeId = other.typeId();
         if (cache.size() > MAX_CAPACITY) {
             cache.clear();
         }

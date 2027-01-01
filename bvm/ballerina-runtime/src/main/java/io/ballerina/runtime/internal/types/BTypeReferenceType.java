@@ -129,7 +129,7 @@ public class BTypeReferenceType extends BAnnotatableType implements Intersectabl
     }
 
     @Override
-    public int typeId() {
+    public long typeId() {
         if (referredType instanceof CacheableTypeDescriptor cacheableTypeDescriptor) {
             return cacheableTypeDescriptor.typeId();
         }

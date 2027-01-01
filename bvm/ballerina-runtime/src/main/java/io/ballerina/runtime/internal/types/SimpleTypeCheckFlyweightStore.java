@@ -34,13 +34,13 @@ import java.util.Map;
  */
 class SimpleTypeCheckFlyweightStore {
 
-    private final LoadingCache<Integer, TypeCheckFlyweight> unnamedTypeCache =
+    private final LoadingCache<Long, TypeCheckFlyweight> unnamedTypeCache =
             CacheFactory.createCache(TypeCheckFlyweight::new);
 
     private final TypeCheckFlyweight[] reservedLAT =
             new TypeCheckFlyweight[TypeIdSupplier.MAX_RESERVED_ID];
 
-    private final Map<Integer, TypeCheckFlyweight> namedTypeCache = CacheFactory.createCachingHashMap();
+    private final Map<Long, TypeCheckFlyweight> namedTypeCache = CacheFactory.createCachingHashMap();
 
     public TypeCheckFlyweight get(Type constraint) {
         if (constraint instanceof CacheableTypeDescriptor cacheableTypeDescriptor) {
@@ -49,7 +49,7 @@ class SimpleTypeCheckFlyweightStore {
         return new TypeCheckFlyweight(TypeIdSupplier.getAnonId(), TypeCheckCacheFactory.create());
     }
 
-    private TypeCheckFlyweight getInner(int typeId) {
+    private TypeCheckFlyweight getInner(long typeId) {
         return switch (TypeIdSupplier.kind(typeId)) {
             case RESERVED -> getReserved(typeId);
             case NAMED -> getNamed(typeId);
@@ -57,11 +57,11 @@ class SimpleTypeCheckFlyweightStore {
         };
     }
 
-    private TypeCheckFlyweight getUnnamed(int typeId) {
+    private TypeCheckFlyweight getUnnamed(long typeId) {
         return unnamedTypeCache.get(typeId);
     }
 
-    private TypeCheckFlyweight getNamed(int typeId) {
+    private TypeCheckFlyweight getNamed(long typeId) {
         var cached = namedTypeCache.get(typeId);
         if (cached != null) {
             return cached;
@@ -71,18 +71,21 @@ class SimpleTypeCheckFlyweightStore {
         return cached;
     }
 
-    private TypeCheckFlyweight getReserved(int typeId) {
-        TypeCheckFlyweight o = reservedLAT[typeId];
+    private TypeCheckFlyweight getReserved(long typeId) {
+        assert typeId >= 0 && typeId < TypeIdSupplier.MAX_RESERVED_ID : "Not a reserved type id: " + typeId;
+        // This always succeeds since we get here only for reserved ids, which are in the range [0, MAX_RESERVED_ID).
+        int index = Math.toIntExact(typeId);
+        TypeCheckFlyweight o = reservedLAT[index];
         if (o == null) {
             o = new TypeCheckFlyweight(typeId);
-            reservedLAT[typeId] = o;
+            reservedLAT[index] = o;
         }
         return o;
     }
 
-    public record TypeCheckFlyweight(int typeId, TypeCheckCache typeCheckCache) {
+    public record TypeCheckFlyweight(long typeId, TypeCheckCache typeCheckCache) {
 
-        public TypeCheckFlyweight(Integer constraintId) {
+        public TypeCheckFlyweight(Long constraintId) {
             this(TypeIdSupplier.getAnonId(), TypeCheckCacheFactory.create());
         }
     }

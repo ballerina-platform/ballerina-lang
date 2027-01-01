@@ -242,7 +242,7 @@ public class BFiniteType extends BType implements FiniteType {
 
         private static final ConcurrentMap<String, TypeCheckFlyweight> cache = new ConcurrentHashMap<>();
 
-        private record TypeCheckFlyweight(int typeId, TypeCheckCache typeCheckCache) {
+        private record TypeCheckFlyweight(long typeId, TypeCheckCache typeCheckCache) {
 
         }
 
